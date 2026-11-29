@@ -33,6 +33,11 @@ class MotiveGeometry:
     objective_schema: str = "safety_fuel_v1"
 
     def __post_init__(self):
+        """Validate context, weights, objective semantics, and region-specific fields.
+
+        Require contextual support to be feasible, cover the actual weights, and bind
+        an identified model; global geometry must not claim contextual model fields.
+        """
         object.__setattr__(self, "context", tuple(vector(self.context, 18)))
         object.__setattr__(self, "weights", weights(self.weights))
         budget(self.epsilon)
@@ -62,7 +67,11 @@ class MotiveGeometry:
 
 
 def robust_score(delta_r, delta_n, geometry=None):
-    """Native exact support solver; global geometry is the full simplex."""
+    """Return payoff improvement plus the worst objective score over the region.
+
+    Use the smallest objective improvement globally and SubRep's exact support
+    solver for contextual geometry.
+    """
     if geometry is None or geometry.region == "FULL_SIMPLEX":
         return float(delta_r + min(delta_n))
     from .vendor import enable_subrep
@@ -72,13 +81,16 @@ def robust_score(delta_r, delta_n, geometry=None):
 
 
 def project(state, stimulus, epsilon=0.0):
+    """Map goals, modulators, and stimulus into Safety/Fuel objective geometry.
+
+    Safety combines individuation, ethics, securing, and risk. Fuel combines self,
+    resolution, effort, and inverse transcendence. Normalize these priorities, use
+    equal weights when both vanish, and retain epsilon as a separate allowance.
+    """
     g = vector(state.G, 8, unit=True)
     m = vector(state.M, 6, unit=True)
     s = vector([stimulus.novelty, stimulus.conduciveness, stimulus.risk, stimulus.effort], 4, unit=True)
-    # Caution, ethics and observed risk prioritize the safety reward proxy.
     safety = g[G_IND] + g[G_ETHIC] + m[M_SECURING] + s[2]
-    # Self preservation, deliberate control and effort prioritize fuel economy;
-    # transcendence reduces the relative importance of resource conservation.
     fuel = g[G_SELF] + m[M_RESOLUTION] + s[3] + (1 - g[G_TRANS])
     total = safety + fuel
     w = (safety / total, fuel / total) if total else (0.5, 0.5)

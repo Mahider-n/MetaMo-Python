@@ -21,12 +21,22 @@ THRESHOLDS = {"weight_mse_max": .01, "support_mse_max": .02, "coverage_min": .95
 
 
 def semantics(contract):
+    """Fingerprint measurement meanings while excluding reset seeds.
+
+    Training and held-out seeds must differ while the remaining evaluation rules
+    stay compatible.
+    """
     record = asdict(contract)
-    record.pop("seeds")  # Held-out seeds must differ; measurement meanings must not.
+    record.pop("seeds")
     return digest(record)
 
 
 def evaluate_model(model, rows):
+    """Measure held-out weight and support errors, coverage, and decision agreement.
+
+    Compare predicted and target support regions under CDS and PDS with epsilon
+    five, then check both selectors using MetaMo-owned target weights.
+    """
     x = torch.tensor([r["context"] for r in rows], dtype=torch.float32)
     target_w = np.array([r["weights"] for r in rows])
     target_s = np.array([r["support_values"] for r in rows])
@@ -57,9 +67,15 @@ def evaluate_model(model, rows):
                     predicted.append(candidate)
             for selector in per_selector:
                 def best(candidates):
+                    """Return the best eligible skill ID for the active selection mode.
+
+                    MAGUS preserves candidate order on ties; SubRep breaks ties by skill ID.
+                    Return None when no candidate qualifies.
+                    """
                     if not candidates:
                         return None
                     def score(c):
+                        """Score measured improvements or combine the two MAGUS context scores."""
                         if selector == "subrep_selects":
                             return c["delta_r"] + np.dot(row["weights"], c["delta_n"])
                         description = c.get("action", {"id": c["skill_id"], "goal_correlations": [0.] * 8,
@@ -70,7 +86,6 @@ def evaluate_model(model, rows):
                         for context in (row.get("context_a", row["context"][:14]), row.get("context_b", row["context"][:14])):
                             scores.append(magus.score_candidate(MotivationalState(np.array(context[:8]), np.array(context[8:14])), action))
                         return sum(scores) / 2 - .25 * abs(scores[0] - scores[1])
-                    # MAGUS keeps original order; SubRep uses lexical ties.
                     return (sorted(candidates, key=lambda c: (-score(c), c["skill_id"]))[0] if selector == "subrep_selects"
                             else max(candidates, key=score))["skill_id"]
                 same = best(predicted) == best(expected)
@@ -87,6 +102,7 @@ def evaluate_model(model, rows):
 
 
 def accepted(metrics):
+    """Return whether all held-out model acceptance thresholds are satisfied."""
     return (metrics["contexts"] > 0 and metrics["gate_comparisons"] > 0
             and np.isfinite([metrics[k] for k in ("weight_mse", "support_mse", "weight_coverage", "gate_agreement", "selection_agreement")]).all()
             and all(v >= .9 for v in metrics["per_gate_agreement"].values())
@@ -100,6 +116,11 @@ def accepted(metrics):
 
 
 def train_checkpoint(rows, contract, path, train_seeds, validation_seeds, epochs=600, seed=17):
+    """Train a fresh SASP MDN and save its parameters and validation metadata.
+
+    Require disjoint, nonempty training and validation seed partitions. Fit the
+    declared weight and support targets and record whether held-out checks pass.
+    """
     if set(train_seeds) & set(validation_seeds) or not train_seeds or not validation_seeds:
         raise BoundaryError("INVALID_DATASET", "nonempty disjoint seed partitions required")
     train = [r for r in rows if r["seed"] in train_seeds]
@@ -143,6 +164,11 @@ def train_checkpoint(rows, contract, path, train_seeds, validation_seeds, epochs
 
 class ContextualModel:
     def __init__(self, path, contract, weight_owner="metamo", fallback="error"):
+        """Load a checkpoint only when its identity and acceptance metadata match.
+
+        Choose explicit MetaMo or MDN weight ownership. Loading failures either raise
+        a boundary error or leave the model unavailable for configured global fallback.
+        """
         if weight_owner not in ("metamo", "mdn") or fallback not in ("error", "global"):
             raise ValueError("explicit weight owner and error/global fallback required")
         self.path = Path(path).resolve()
@@ -175,6 +201,11 @@ class ContextualModel:
                 raise BoundaryError("MODEL_NOT_APPROVED", str(exc)) from exc
 
     def geometry(self, base):
+        """Infer contextual support limits and return a validated geometry record.
+
+        Recheck the checkpoint fingerprint, retain the configured weight owner, and
+        raise on invalid geometry unless explicit global fallback is enabled.
+        """
         self.queries += 1
         try:
             if self.model is None:

@@ -10,9 +10,16 @@ from .contracts import BoundaryError
 
 
 def run_decision(host, observation, stimulus, actions, started, deadline):
+    """Run isolated decision work and return its result before the waiting budget.
+
+    Reserve response-handling time, transfer pending decisions and buffered traces
+    back to the host, and return None on timeout. Kill remaining worker activity
+    without blocking cleanup; OS scheduling and IPC are not hard-real-time bounds.
+    """
     context = mp.get_context("fork")
     receiver, sender = context.Pipe(duplex=False)
     def worker():
+        """Compute a decision and send its pending state, buffered events, or error."""
         receiver.close()
         events = []
         host.trace = events.append
@@ -29,7 +36,6 @@ def run_decision(host, observation, stimulus, actions, started, deadline):
     try:
         process.start()
         sender.close()
-        # Reserve response handling time rather than waiting until the last ns.
         reserve = min(.002, host.decision_budget_seconds * .2)
         remaining = max(0., deadline - time.monotonic() - reserve)
         if not receiver.poll(remaining):
@@ -56,7 +62,6 @@ def run_decision(host, observation, stimulus, actions, started, deadline):
     finally:
         receiver.close()
         sender.close()
-        # Never synchronously wait for a stuck decision worker to clean up.
         if process.pid is not None:
             if process.is_alive():
                 process.kill()

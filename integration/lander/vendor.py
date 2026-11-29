@@ -7,15 +7,18 @@ SUBREP = Path(__file__).resolve().parents[2] / "external" / "subrep"
 
 
 def source_revision(path):
-    """Return the commit recorded for one source checkout."""
+    """Return the Git commit recorded for a source checkout."""
     return subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True).strip()
 
 
 def enable_subrep():
+    """Expose the initialized submodule under SubRep's top-level import layout.
+
+    Reject conflicting certification, utility, environment, library, pilot, or
+    baseline modules instead of silently resolving another installed package.
+    """
     if not (SUBREP / "certification/certificate_schema.py").is_file():
         raise RuntimeError("Initialize SubRep: git submodule update --init --recursive")
-    # Upstream uses absolute imports (certification, utils, env, library, pilot).
-    # Reject collisions rather than silently binding another installed package.
     for name in ("certification", "utils", "env", "library", "pilot", "baseline"):
         module = sys.modules.get(name)
         if module is not None and getattr(module, "__file__", None):

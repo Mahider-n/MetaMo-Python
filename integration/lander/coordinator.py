@@ -17,6 +17,7 @@ from .reviews import FeedbackReviews
 
 
 def state_record(state):
+    """Validate and serialize a state's eight goals and six unit-range modulators."""
     return {"G": vector(state.G, 8, unit=True).tolist(), "M": vector(state.M, 6, unit=True).tolist()}
 
 
@@ -73,6 +74,12 @@ class Coordinator:
                  decision_budget_seconds=5.0, trace_path=None, selector="subrep_filter_then_magus",
                  contextual_model=None, backup_approval=None, suspend_unexpected=False, weight_override=None,
                  deadline_mode="process"):
+        """Configure the repository, motivational states, selector, and runtime policies.
+
+        Set the score allowance independently of the decision time budget. Initialize
+        pending decisions, optional contextual inference and backup approval, durable
+        review access, and tracing without executing a controller.
+        """
         self.repository = repository
         self.registry = repository.registry
         self.bimonad = MetaMoPseudoBimonad(OpenPsiAppraisal(), MagusDecision())
@@ -101,31 +108,45 @@ class Coordinator:
         self._trace_queue = []
 
     def flush_traces(self):
-        """Host calls outside its decision deadline (also done before execution)."""
+        """Write queued decision events outside the decision deadline.
+
+        Execution calls this automatically; callers handling stop-only decisions must
+        flush explicitly to persist buffered events.
+        """
         while self._trace_queue:
             self.trace(self._trace_queue.pop(0))
 
     def cancel(self):
+        """Request cooperative rollout cancellation and invalidate pending decisions."""
         self.cancelled = True
         self._pending = self._backup_pending = None
 
     def trace(self, event):
+        """Append one canonical JSON event to the configured trace file, if any."""
         if self.trace_path:
             self.trace_path.parent.mkdir(parents=True, exist_ok=True)
             with self.trace_path.open("a", encoding="utf-8") as stream:
                 stream.write(canonical(event) + "\n")
 
     def _snapshot(self, obs, actions, geometry):
+        """Capture the observation, states, proposals, geometry, and selection settings.
+
+        The recorded inputs support freshness checks but do not restore or capture the
+        simulator's hidden physical state.
+        """
         return {"observation": vector(obs, 8).tolist(), "state_a": state_record(self.state_a),
                 "state_b": state_record(self.state_b), "actions": [action_record(a) for a in actions],
                 "geometry": asdict(geometry), "epsilon": self.epsilon, "selector": self.selector,
                 "weight_override": self.weight_override}
 
     def _screen(self, actions, geometry, deadline=None):
-        # Upstream returns FULL_SIMPLEX entries using stored epsilon. Enforce
-        # schema and the current allowed budget again at this boundary.
+        """Return eligible actions, rejection reasons, and candidate-certificate pairs.
+
+        Verify registered identities, certificates, suspension, model compatibility,
+        and the current score allowance. Global mode excludes contextual certificates;
+        eligible actions retain the caller's original objects and ordering.
+        """
         kwargs = {} if geometry.region == "FULL_SIMPLEX" else {"support_directions": np.eye(2), "support_values": np.array(geometry.support_values)}
-        # In global fallback mode contextual entries cannot be considered.
         if geometry.region == "FULL_SIMPLEX":
             admissible = {e.skill_id for e in self.repository.library.get_admitted_skills() if e.weight_region_type == "FULL_SIMPLEX"}
         else:
@@ -146,13 +167,18 @@ class Coordinator:
                 checked_geometry = geometry if cert.weight_region_type == "MDN_WX" else None
                 if robust_score(cert.delta_r, cert.delta_n, checked_geometry) < -geometry.epsilon:
                     raise BoundaryError("CURRENT_BUDGET_EXCEEDED", candidate.skill_id)
-                eligible.append(action)  # Preserve the caller's exact Action objects and order.
+                eligible.append(action)
                 references[action.id] = (candidate, cert)
             except BoundaryError as exc:
                 rejected.append((action.id, exc.code))
         return tuple(eligible), tuple(rejected), references
 
     def _stop(self, cycle, geometry, rejected, started, deadline, reason, observation=None):
+        """Build a no-selection result and choose an applicable backup or stop.
+
+        Check backup approval only for an empty eligible set with an observation.
+        Retain a pending snapshot when backup execution is authorized.
+        """
         approval, applicable_reason = (None, reason)
         if reason == "EMPTY_ELIGIBLE_SET" and observation is not None:
             approval, applicable_reason = self.recovery_policy.applicable(observation, deadline)
@@ -172,6 +198,12 @@ class Coordinator:
         return CycleResult(None, no_selection, recovery, (), rejected)
 
     def select(self, observation, stimulus, actions):
+        """Validate inputs and return a controller selection or recovery decision.
+
+        Use the process watchdog by default and cooperative checks when configured.
+        On timeout, return a stop without more callbacks, backup verification, or
+        synchronous trace writes. This method does not execute the selected policy.
+        """
         if self.deadline_mode == "cooperative":
             return self._select_impl(observation, stimulus, actions)
         from .deadlines import run_decision
@@ -188,8 +220,6 @@ class Coordinator:
         result = None if time.monotonic() >= deadline else run_decision(self, observation, stimulus, actions, started, deadline)
         if result is not None:
             return result
-        # Minimal pure-data stop path. Never call appraisers, registry, backup
-        # verification or synchronous filesystem writes after a timeout.
         cycle = uuid.uuid4().hex
         context_id = digest([state_record(self.state_a), state_record(self.state_b)])
         recovery = RecoveryDecision(uuid.uuid4().hex, cycle, "stop", "DECISION_BUDGET_EXHAUSTED",
@@ -199,6 +229,13 @@ class Coordinator:
         return CycleResult(None, no_selection, recovery, (), ())
 
     def _select_impl(self, observation, stimulus, actions, decision_started=None, decision_deadline=None):
+        """Appraise once per subsystem, screen candidates, and record one selection.
+
+        Validate the stimulus before appraisal can clip invalid values, merge the two
+        contexts into geometry, and optionally query the MDN. Both MAGUS subsystem
+        recommendations and final ranking use the same screened actions. Preserve the
+        chosen action and contexts for later execution without committing a transition.
+        """
         started = time.monotonic() if decision_started is None else decision_started
         deadline = started + self.decision_budget_seconds if decision_deadline is None else decision_deadline
         self._pending = None
@@ -208,15 +245,12 @@ class Coordinator:
         vector(observation, 8)
         state_record(self.state_a)
         state_record(self.state_b)
-        # Validate stimulus before the existing appraisal can clip bad inputs.
         vector([stimulus.novelty, stimulus.conduciveness, stimulus.risk, stimulus.effort], 4, unit=True)
         actions = tuple(actions)
         for action in actions:
             action_record(action)
         if len({a.id for a in actions}) != len(actions):
             raise BoundaryError("IDENTITY_CONFLICT", "duplicate candidate action IDs")
-        # Exactly one operational appraisal per subsystem. Consensus geometry
-        # is the existing conservative merge of these two decision contexts.
         context_a = self.bimonad.decision_context(self.state_a, stimulus)
         context_b = self.bimonad.decision_context(self.state_b, stimulus)
         geometry = project(self.bimonad.parallel_merge(context_a, context_b), stimulus, self.epsilon)
@@ -232,8 +266,6 @@ class Coordinator:
             return self._stop(cycle, geometry, rejected, started, deadline, "DECISION_BUDGET_EXHAUSTED")
         if not eligible:
             return self._stop(cycle, geometry, rejected, started, deadline, "EMPTY_ELIGIBLE_SET", observation)
-        # Subsystem recommendations and final consensus see precisely the same
-        # screened subset. They never apply competing predicted state changes.
         decision = self.bimonad.decision
         scores = []
         recommendations = []
@@ -268,6 +300,13 @@ class Coordinator:
         return CycleResult(selection, None, None, eligible, rejected, certificate_refs)
 
     def execute(self, selection, env, observation, seed):
+        """Revalidate a pending selection, execute it once, and commit its transition.
+
+        Reject changed inputs, model identity, or evidence before starting. Consume the
+        decision even if rollout fails. After success, apply the selected action's
+        predicted effect once through MetaMo stabilization and return the recorded
+        outcome with the next appraisal stimulus.
+        """
         self.flush_traces()
         if self._pending is None or self._pending[0] != selection:
             raise BoundaryError("STALE_SNAPSHOT", "selection is no longer pending")
@@ -284,14 +323,12 @@ class Coordinator:
         if chosen.id not in refs or digest(refs[chosen.id][1].to_dict()) != selection.certificate_digest:
             self._pending = None
             raise BoundaryError("STALE_SNAPSHOT", "selected evidence changed; screen again")
-        self._pending = None  # A decision can execute once only, even after failure.
+        self._pending = None
         candidate, cert = refs[chosen.id]
         outcome, duration = self._execute_policy(candidate, env, observation, seed, {
             "mode": "normal", "cycle_id": selection.cycle_id,
             "skill_id": selection.skill_id, "certificate_digest": selection.certificate_digest,
         })
-        # Only the executed action's delta is applied once, then blended using
-        # the existing MetaMo stabilization. Observations affect next appraisal.
         self.state_a = blend_states(self.state_a, self.bimonad.transition_selected(context_a, chosen))
         self.state_b = blend_states(self.state_b, self.bimonad.transition_selected(context_b, chosen))
         feedback = outcome_stimulus(outcome)
@@ -310,7 +347,12 @@ class Coordinator:
         return result, feedback
 
     def _execute_policy(self, candidate, env, observation, seed, failure_context):
-        """Execute a fresh policy without resetting the operational simulator."""
+        """Execute a fresh policy from the current operational simulator state.
+
+        Pass cooperative cancellation to rollout without resetting the environment.
+        Return the outcome and elapsed seconds, or log partial failure evidence and
+        raise the execution error without automatically switching controllers.
+        """
         started = time.monotonic()
         try:
             outcome = rollout(
@@ -326,9 +368,12 @@ class Coordinator:
         return outcome, time.monotonic() - started
 
     def _record_feedback(self, candidate, outcome, cycle_id):
+        """Persist a review when a crash was absent from all admission episodes.
+
+        Flag the observed anomaly for evaluation and optionally suspend its skill.
+        This does not revise the certificate or generate a replacement controller.
+        """
         evidence = self.repository.evidence[candidate.skill_id]
-        # A crash is an anomaly if it never occurred in the admission sample.
-        # This flags review, not a baseline-relative certification claim.
         unexpected = outcome["crashed"] and not any(e["crashed"] for e in evidence["episodes"])
         if unexpected:
             self.feedback_state = self.reviews.read()
@@ -343,6 +388,12 @@ class Coordinator:
             self.trace({"event": "evaluation_requested", **event})
 
     def execute_recovery(self, recovery, env, observation, seed):
+        """Revalidate and execute one pending, approved backup controller.
+
+        Check context freshness and the actual seed before rollout. Return backup
+        evidence and next-appraisal feedback without applying any candidate's predicted
+        motivational transition.
+        """
         self.flush_traces()
         if self._backup_pending is None or self._backup_pending[0] != recovery:
             raise BoundaryError("STALE_SNAPSHOT", "no applicable pending recovery")
@@ -366,15 +417,17 @@ class Coordinator:
                   "geometry": asdict(geometry), "baseline_id": self.repository.baseline_id,
                   "duration_seconds": duration, "outcome": outcome,
                   "next_stimulus": asdict(outcome_stimulus(outcome)), "feedback_version": "lander_next_appraisal_v1"}
-        # Backup effects feed next appraisal only; rejected candidate predictions
-        # are never applied during recovery.
         self.trace(result)
         self._record_feedback(candidate, outcome, recovery.cycle_id)
         return result, outcome_stimulus(outcome)
 
 
 def outcome_stimulus(outcome):
-    """Observed two-objective evidence affects next appraisal only."""
+    """Map observed landing, crash, and fuel outcomes to the next appraisal.
+
+    Use zero novelty, binary landing conduciveness, crash-sensitive risk, and
+    clipped discounted fuel cost per step. Do not infer eight observed goal effects.
+    """
     fuel_cost = max(0.0, -float(outcome["objectives"][1]))
     return Stimulus(novelty=0.0, conduciveness=1.0 if outcome["landing_success"] else 0.0,
                     risk=1.0 if outcome["crashed"] else (0.5 if not outcome["landing_success"] else 0.0),

@@ -8,23 +8,28 @@ import numpy as np
 
 class BoundaryError(ValueError):
     def __init__(self, code, detail):
+        """Attach a machine-readable error code to a descriptive boundary failure."""
         self.code = code
         super().__init__(f"{code}: {detail}")
 
 
 def canonical(value):
+    """Serialize finite JSON data deterministically for storage and fingerprints."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def digest(value):
+    """Return the SHA-256 fingerprint of a value's canonical JSON representation."""
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
 def file_digest(path):
+    """Return the SHA-256 fingerprint of a file's exact bytes."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def vector(value, size, code="INVALID_CONTEXT", unit=False):
+    """Return a finite vector of the required size, optionally restricted to [0, 1]."""
     try:
         a = np.asarray(value, dtype=np.float64)
     except (ValueError, TypeError) as exc:
@@ -37,6 +42,7 @@ def vector(value, size, code="INVALID_CONTEXT", unit=False):
 
 
 def weights(value):
+    """Validate and return two nonnegative objective weights that sum to one."""
     a = vector(value, 2, "INVALID_GEOMETRY")
     if (a < 0).any() or not math.isclose(float(a.sum()), 1, abs_tol=1e-9, rel_tol=0):
         raise BoundaryError("INVALID_GEOMETRY", "weights must be nonnegative and sum to one")
@@ -44,6 +50,7 @@ def weights(value):
 
 
 def budget(value):
+    """Validate and return a finite, nonnegative degradation allowance."""
     if not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
         raise BoundaryError("INVALID_GEOMETRY", "epsilon must be finite and nonnegative")
     return float(value)
@@ -68,6 +75,7 @@ class MeasurementContract:
     version: str = "lander_measurement_v1"
 
     def __post_init__(self):
+        """Normalize sequence fields and enforce supported measurement semantics."""
         for name in ("objective_names", "objective_units", "seeds"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
         if self.objective_names != ("safety", "fuel") or self.objective_units != ("environment_reward",) * 2:
@@ -88,14 +96,17 @@ class MeasurementContract:
 
     @property
     def identity(self):
+        """Return a stable fingerprint of every measurement-contract setting."""
         return digest(asdict(self))
 
     def require(self, other):
+        """Reject another contract unless all measurement settings match exactly."""
         if asdict(self) != asdict(other):
             raise BoundaryError("SCHEMA_MISMATCH", "measurement contracts differ")
 
 
 def validate_action(action):
+    """Validate an action ID, eight-goal descriptors, and finite risk estimate."""
     if not isinstance(action.id, str) or not action.id.strip():
         raise BoundaryError("INVALID_ACTION", "nonempty action identity required")
     vector(action.goal_correlations, 8, "INVALID_ACTION")
@@ -104,6 +115,7 @@ def validate_action(action):
 
 
 def action_record(action):
+    """Validate an action and return its serializable identity and descriptors."""
     validate_action(action)
     return {"id": action.id, "goal_correlations": action.goal_correlations.tolist(),
             "risk_estimate": float(action.risk_estimate), "delta_g": action.delta_g.tolist()}

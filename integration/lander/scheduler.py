@@ -20,6 +20,7 @@ class SchedulerConfig:
     version: str = "reconsideration_seconds_v1"
 
     def __post_init__(self):
+        """Validate finite decay, cooldown, penalty, and positive retry settings."""
         values = (self.half_life_seconds, self.cooldown_seconds, self.fixed_increase,
                   self.deficit_sensitivity, self.maximum_penalty)
         if not all(math.isfinite(v) for v in values) or min(values) < 0 or self.half_life_seconds <= 0 or self.fixed_increase <= 0:
@@ -30,6 +31,11 @@ class SchedulerConfig:
 
 class ReevaluationScheduler:
     def __init__(self, path, config=None, clock=time.time):
+        """Load compatible scheduling state and recover interrupted attempts.
+
+        Keep consumed retries counted, clear interrupted in-flight claims, and discard
+        legacy queued requests that lack a durable budget-epoch identity.
+        """
         self.path = Path(path)
         self.clock = clock
         self.config = config or SchedulerConfig()
@@ -38,8 +44,6 @@ class ReevaluationScheduler:
             self.state = json.loads(self.path.read_text())
             if self.state["config"] != asdict(self.config):
                 raise BoundaryError("SCHEMA_MISMATCH", "scheduler configuration requires explicit migration")
-            # An interrupted claim consumed its retry budget. It may not be
-            # replayed after restart with a fresh attempt identity.
             for entry in self.state["entries"].values():
                 if entry.get("in_flight"):
                     self.state["events"].append({"event": "interrupted_attempt", "request": entry["in_flight"]})
@@ -48,19 +52,26 @@ class ReevaluationScheduler:
         self.state.setdefault("pending_requests", {})
         for entry in self.state["entries"].values():
             entry.setdefault("epoch", 0)
-        # Pre-epoch queued requests cannot be safely migrated into a budget.
         self.state["pending_requests"] = {k: r for k, r in self.state["pending_requests"].items() if "epoch" in r}
 
     def save(self):
+        """Atomically persist scheduling entries, requests, and event history."""
         atomic_write_json(self.path, self.state)
 
     def penalty(self, entry, at=None):
+        """Compute the rejection penalty after elapsed half-life decay."""
         elapsed = max(0, (self.clock() if at is None else at) - entry["last_failure"])
         return entry["penalty"] * 2 ** (-elapsed / self.config.half_life_seconds)
 
     def observe(self, record):
+        """Record a gate rejection or review event once per rejection identity.
+
+        Accumulate capped, deficit-sensitive penalties for failed gates while preserving
+        raw rejection history. Ignore other repair failures rather than treating them
+        as repeated failed certification mathematics.
+        """
         if record["reason"] not in ("GATE_REJECTED", "REVIEW_REQUIRED"):
-            return None  # Repair failures are not repeated failed mathematics.
+            return None
         lineage = record.get("lineage_id", record["skill_id"].rsplit(".", 1)[0])
         key = digest([lineage, record["contract_id"], record["scope"]])
         entry = self.state["entries"].get(key)
@@ -91,6 +102,12 @@ class ReevaluationScheduler:
         return key
 
     def request(self, key, candidate, reason, change_token, context_id=None, base_priority=1., evidence_reference=None):
+        """Queue reconsideration only for a verified relevant change after cooldown.
+
+        Validate lineage, artifacts, context, or additional evidence and prevent trigger
+        replay. A new change may reopen an exhausted epoch, invalidating older queued
+        requests without allowing arbitrary identifiers to reset retry history.
+        """
         if reason not in ("behavior_revision", "context_change", "additional_evidence", "outcome_review") or not change_token:
             raise BoundaryError("NO_RECONSIDERATION_TRIGGER", "a relevant, identified change is required")
         entry = self.state["entries"][key]
@@ -120,8 +137,6 @@ class ReevaluationScheduler:
             raise BoundaryError("NO_RECONSIDERATION_TRIGGER", "trigger consumed, pending, or already admitted")
         if self.clock() < max(entry["last_failure"], entry.get("last_attempt", 0)) + self.config.cooldown_seconds:
             raise BoundaryError("COOLDOWN", "minimum cooldown has not elapsed")
-        # A genuinely new change reopens an exhausted epoch. The trigger is
-        # retained durably so new request IDs cannot repeatedly reopen it.
         if entry["attempts"] >= self.config.max_retries:
             entry["epoch"] += 1
             entry["attempts"] = 0
@@ -141,6 +156,11 @@ class ReevaluationScheduler:
         return request
 
     def begin(self, request):
+        """Claim a current queued request and consume one retry before evaluation.
+
+        Reject stale epochs, replayed triggers, changed attempt counts, active claims,
+        and requests whose cooldown or retry budget no longer permits execution.
+        """
         entry = self.state["entries"][request["key"]]
         if (request["trigger"] in entry["triggers"] or entry["in_flight"] or entry["admitted"]
                 or entry["attempts"] >= self.config.max_retries
@@ -157,6 +177,10 @@ class ReevaluationScheduler:
         self.save()
 
     def finish(self, request, admitted, reason=None):
+        """Close an active attempt, remove its request, and record the result.
+
+        Keep the retry counted on failure and record budget exhaustion at the limit.
+        """
         entry = self.state["entries"][request["key"]]
         if entry["in_flight"] != request:
             raise BoundaryError("IDENTITY_CONFLICT", "attempt is not active")
@@ -171,6 +195,11 @@ class ReevaluationScheduler:
         self.save()
 
     def reevaluate(self, request, repository, evaluation_env, geometry=None, epsilon=0):
+        """Collect or load requested evidence and rerun the repository's admission.
+
+        Verify the requested artifact and context, claim the retry, and finish its state
+        on both admission results and raised evaluation errors.
+        """
         from .evidence import collect
         candidate = repository.registry.by_skill(request["skill_id"])
         if candidate.artifact_digest != request["artifact_digest"]:
@@ -194,7 +223,12 @@ class ReevaluationScheduler:
         return result
 
     def next_due(self):
-        """Choose at dispatch time using current decay, budgets and stable ties."""
+        """Return the highest-priority due request using current decayed penalties.
+
+        Respect cooldowns, consumed triggers, and current epochs and budgets. Resolve
+        ties deterministically and refresh attempt bookkeeping within the same epoch
+        without granting a new retry allowance.
+        """
         due = []
         for request in self.state["pending_requests"].values():
             entry = self.state["entries"][request["key"]]
@@ -207,8 +241,6 @@ class ReevaluationScheduler:
         if not due:
             return None
         _, request = sorted(due, key=lambda p: (-p[0], p[1]["scheduled_time"], p[1]["request_id"]))[0]
-        # Refresh bookkeeping for a request queued before another completed
-        # attempt in this same epoch, without granting a new retry budget.
         request["attempt_count"] = self.state["entries"][request["key"]]["attempts"]
         request["remaining_budget"] = self.config.max_retries - request["attempt_count"]
         request["priority"] = request["base_priority"] - self.penalty(self.state["entries"][request["key"]])
@@ -216,6 +248,10 @@ class ReevaluationScheduler:
         return json.loads(json.dumps(request))
 
     def dispatch(self, repository, evaluation_env, geometries=None, epsilon=0):
+        """Select one due request, resolve its geometry, and evaluate it.
+
+        Return the request and admission result, or None when nothing is eligible.
+        """
         request = self.next_due()
         if request is None:
             return None
@@ -223,6 +259,7 @@ class ReevaluationScheduler:
         return {"request": request, "result": self.reevaluate(request, repository, evaluation_env, geometry, epsilon)}
 
     def queue_review(self, event, candidate, contract):
+        """Register an anomaly review and request its replacement's evaluation."""
         review_trigger = digest([event["event_id"], candidate.artifact_digest, contract.identity])
         record = {"reason": "REVIEW_REQUIRED", "lineage_id": candidate.lineage_id or candidate.action.id,
                   "skill_id": candidate.skill_id, "artifact_digest": candidate.artifact_digest,

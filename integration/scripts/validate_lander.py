@@ -9,6 +9,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
+    """Run targeted tests, the complete experiment, and delivery generation in order.
+
+    Use a fresh output directory, pass the produced JUnit results to the document
+    builder, and stop the subprocess sequence if any required step fails.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("artifacts/validated-delivery"))
     args = parser.parse_args()

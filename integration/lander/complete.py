@@ -22,7 +22,11 @@ from .vendor import SUBREP, source_revision
 
 
 def reproduce(output):
-    """Native SubRep demo, isolated outputs; historical/stub mode is labeled."""
+    """Run the upstream SubRep demonstration in a separate output directory.
+
+    Verify matching certificate and library identities and label the native demo's
+    stub MDN and unmatched baseline horizon separately from the integration run.
+    """
     output.mkdir(parents=True, exist_ok=True)
     (output / "models").mkdir(exist_ok=True)
     model_link = output / "models/pilot_ppo.pt"
@@ -55,6 +59,11 @@ def reproduce(output):
 
 
 def populate(repo, env, geometry=None):
+    """Collect matched evidence, attempt admission for every candidate, and reload.
+
+    Use the supplied contextual geometry when present and a PDS allowance of five.
+    Return the admission decisions, including recorded boundary failures.
+    """
     registry = repo.registry
     baseline = next(c for c in registry.candidates if c.loader == "noop")
     repo.set_baseline(collect(env, registry, baseline, repo.contract))
@@ -71,6 +80,12 @@ def populate(repo, env, geometry=None):
 
 
 def main(argv=None):
+    """Run MDN training, certification, runtime comparisons, and recovery probes.
+
+    Activate only an approved checkpoint, compare both selectors in global and
+    contextual modes, and save evidence and reports. Advance a simulated scheduler
+    clock for retry and penalty-decay probes while keeping actual rollouts real.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("artifacts/complete-integration"))
     parser.add_argument("--horizon", type=int, default=200)
@@ -93,7 +108,6 @@ def main(argv=None):
         write_json(output / "dataset.json", rows)
         metadata = train_checkpoint(rows, contract, output / "mdn.pt", train_seeds, heldout_seeds, args.epochs)
         write_json(output / "model_validation.json", metadata)
-        # Fail closed: a merely present checkpoint cannot activate itself.
         model = ContextualModel(output / "mdn.pt", contract, weight_owner="metamo", fallback="error")
         global_repo = CertifiedRepository(output / "global", registry, contract)
         contextual_repo = CertifiedRepository(output / "contextual", registry, contract)
@@ -125,8 +139,6 @@ def main(argv=None):
         recovery_probe["budget_exhaustion_probe"] = asdict(exhausted.recovery)
         host.flush_traces()
         budget_host.flush_traces()
-        # Deterministic clock audit advances scheduling time without delaying
-        # the operational simulator. Actual rollouts still run independently.
         entries = contextual_repo.scheduler.state["entries"]
         reevaluation = None
         if entries:

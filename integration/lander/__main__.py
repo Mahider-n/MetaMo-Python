@@ -17,6 +17,12 @@ from .vendor import SUBREP, source_revision
 
 
 def main(argv=None):
+    """Run global admission, verified repository reload, and operational episodes.
+
+    Collect matched baseline and candidate evidence unless resuming a committed
+    repository. Save even an empty certified library, execute available selections,
+    probe motive changes and an empty proposal, and write the run reports.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("artifacts/lander-phase1"))
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44, 45, 46])
@@ -48,8 +54,7 @@ def main(argv=None):
                 except BoundaryError as exc:
                     repo.rejections.record(candidate, contract, exc.code, detail=str(exc))
                     raise
-            repo.save()  # Also commit a valid empty library if every candidate failed.
-            # Exercise real persistence and executable reattachment before use.
+            repo.save()
             repo = CertifiedRepository(repo.root, registry, contract)
             repo.load()
         ids = repo.verify_ready()
@@ -58,14 +63,13 @@ def main(argv=None):
         outcomes, stops = [], []
         for cycle in range(args.cycles):
             seed = max(contract.seeds) + 1000 + cycle
-            obs, _ = env.reset(seed=seed)  # Host begins a new operational episode.
+            obs, _ = env.reset(seed=seed)
             result = coordinator.select(obs, stimulus, [c.action for c in registry.candidates])
             if result.selection is None:
                 stops.append(asdict(result.recovery))
                 continue
             outcome, stimulus = coordinator.execute(result.selection, env, obs, seed)
             outcomes.append(outcome)
-        # Same observation, policies and evidence; different motives, no training.
         shift = []
         obs, _ = env.reset(seed=max(contract.seeds) + 2000)
         for ind, trans, self_goal in ((.9, .9, .1), (.3, .1, .9)):
@@ -75,7 +79,6 @@ def main(argv=None):
             shift.append({"eligible_ids": [a.id for a in result.eligible_actions],
                           "selection": asdict(result.selection) if result.selection else None,
                           "recovery": asdict(result.recovery) if result.recovery else None})
-        # An explicit empty proposal tests stop behavior with the actual host.
         empty = coordinator.select(obs, Stimulus(0, 0, 0, 0), [])
         report = {
             "phase": 1, "protocol": "matched-seed bridge validation; not historical demo reproduction",

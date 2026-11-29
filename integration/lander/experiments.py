@@ -16,6 +16,13 @@ from .motives import project
 
 
 def training_rows(env, registry, contract, seeds, contexts_per_seed=16):
+    """Build MDN examples from measured rollouts and sampled motivational contexts.
+
+    Compare each controller with idle on every seed, derive stimulus statistics and
+    payoff dispersion, then generate target weights and dispersion-based support
+    slack. These declared targets are reproducible rules, not safety guarantees.
+    Return contextual rows together with their raw supporting evidence.
+    """
     rng = np.random.default_rng(17)
     baseline_candidate = next(c for c in registry.candidates if c.loader == "noop")
     bimonad = MetaMoPseudoBimonad(OpenPsiAppraisal(), MagusDecision())
@@ -35,7 +42,6 @@ def training_rows(env, registry, contract, seeds, contexts_per_seed=16):
         success = sum(e["landing_success"] for e in eps) / len(eps)
         effort = float(np.clip(np.mean([-e["objectives"][1] / e["steps"] for e in eps]), 0, 1))
         dispersion = float(np.std([e["payoff"] for e in eps]))
-        # A declared, reproducible target rule, not a fitted safety guarantee.
         slack = .10 + .10 * dispersion / (1 + dispersion)
         for _ in range(contexts_per_seed):
             stimulus = Stimulus(float(rng.uniform()), success, risk, effort)
@@ -52,11 +58,19 @@ def training_rows(env, registry, contract, seeds, contexts_per_seed=16):
 
 
 def ratio(numerator, denominator):
+    """Return a numerator, denominator, and ratio, using None for an empty sample."""
     return {"numerator": numerator, "denominator": denominator,
             "value": numerator / denominator if denominator else None}
 
 
 def evaluate_runtime(repo, evaluation_env, operational_env, model, selector, seeds, trace_path, backup_approval=None):
+    """Measure operational outcomes and motivational diagnostics for one configuration.
+
+    Run one selected policy per reset episode while keeping motives fixed during
+    rollouts. Measure matched baselines and comparators in a separate evaluation
+    environment, then probe motive changes with unchanged policies and evidence.
+    Return metrics with explicit denominators and flush the coordinator's traces.
+    """
     host = Coordinator(repo, epsilon=5., selector=selector, contextual_model=model,
                        backup_approval=backup_approval, trace_path=trace_path)
     actions = [c.action for c in repo.registry.candidates]
@@ -114,7 +128,6 @@ def evaluate_runtime(repo, evaluation_env, operational_env, model, selector, see
             subsystem_variation[name].append({"G": float(np.linalg.norm(current.G - old.G)), "M": float(np.linalg.norm(current.M - old.M))})
             srv += int(not is_in_safe_region(current))
             coherence_failures += int(not check_self_model_drift(old, current))
-        # Comparator measurements occur only in an independent evaluation env.
         baseline = rollout(evaluation_env, repo.registry.policy(baseline_candidate, seed), repo.contract, seed)
         selected = repo.registry.by_skill(skill)
         matched = rollout(evaluation_env, repo.registry.policy(selected, seed), repo.contract, seed)
@@ -129,7 +142,6 @@ def evaluate_runtime(repo, evaluation_env, operational_env, model, selector, see
         records.append({"seed": seed, "execution": outcome, "matched_baseline": baseline,
                         "matched_selected": matched, "comparator": comparator.skill_id,
                         "matched_comparator": comparison, "measured_delta_r": dr, "measured_delta_n": dn.tolist()})
-    # Fixed observation/evidence, explicit motive shift; no policy/model update.
     obs, _ = operational_env.reset(seed=seeds[0])
     shifts = []
     for (ind, trans, self_goal), override in zip(((.9, .9, .1), (.3, .1, .9)), ((.8, .2), (.2, .8))):

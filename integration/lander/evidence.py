@@ -7,6 +7,7 @@ from .vendor import enable_subrep
 
 
 def make_environment(contract):
+    """Check dependency versions and create SubRep's LunarLander environment."""
     for package, expected in (("mo-gymnasium", contract.mo_gymnasium_version),
                               ("gymnasium", contract.gymnasium_version),
                               ("box2d-py", contract.box2d_version)):
@@ -24,12 +25,14 @@ class ExecutionCancelled(RuntimeError):
 class ObservedEnvironment:
     """Capture raw reward/terminal diagnostics discarded by SkillExecutor."""
     def __init__(self, env, cancelled=None):
+        """Wrap an environment to capture raw rewards and optional cancellation."""
         self.env = env
         self.raw_rewards = []
         self.last_info = {}
         self.cancelled = cancelled
 
     def step(self, action):
+        """Check cancellation, step the simulator, and verify mapped reward semantics."""
         if self.cancelled is not None and self.cancelled():
             raise ExecutionCancelled("host cancellation before next simulator step")
         result = self.env.step(action)
@@ -45,10 +48,14 @@ class ObservedEnvironment:
 
 
 def rollout(env, policy, contract, seed, initial_obs=None, cancelled=None):
+    """Execute a policy through SubRep and return rewards and terminal diagnostics.
+
+    Reset with the seed unless the caller supplies an observation from an already
+    prepared operational environment. A supplied observation never restores hidden
+    simulator state. Attach partial evidence to cancellation or execution errors.
+    """
     enable_subrep()
     from env.skill_executor import SkillExecutor
-    # initial_obs is only allowed after the caller really reset this env, or
-    # for operational continuation. It is never used as simulator restoration.
     obs = env.reset(seed=seed)[0] if initial_obs is None else initial_obs
     vector(obs, 8)
     watched = ObservedEnvironment(env, cancelled)
@@ -72,6 +79,10 @@ def rollout(env, policy, contract, seed, initial_obs=None, cancelled=None):
 
 
 def collect(env, registry, candidate, contract):
+    """Evaluate a candidate with a fresh seeded policy for every contract episode.
+
+    Return its identity, raw episode evidence, and validated aggregate statistics.
+    """
     episodes = [rollout(env, registry.policy(candidate, seed), contract, seed) for seed in contract.seeds]
     evidence = {"contract": asdict(contract), "behavior": candidate.metadata(), "episodes": episodes}
     evidence.update(summarize(episodes))
@@ -80,6 +91,7 @@ def collect(env, registry, candidate, contract):
 
 
 def summarize(episodes):
+    """Compute mean and population-standard-deviation payoff and objective values."""
     payoffs = np.array([e["payoff"] for e in episodes])
     objectives = np.array([e["objectives"] for e in episodes])
     return {"mean_payoff": float(payoffs.mean()), "std_payoff": float(payoffs.std()),
@@ -88,6 +100,11 @@ def summarize(episodes):
 
 
 def validate_evidence(evidence, contract):
+    """Verify contracts, reset seeds, raw rewards, returns, and terminal diagnostics.
+
+    Reject evidence whose aggregate statistics or discounted objective values
+    disagree with its recorded episodes.
+    """
     contract.require(MeasurementContract(**evidence["contract"]))
     episodes = evidence["episodes"]
     if [e["seed"] for e in episodes] != list(contract.seeds):
@@ -117,6 +134,11 @@ def validate_evidence(evidence, contract):
 
 
 def matched_improvements(baseline, candidate, contract):
+    """Return SubRep payoff and objective improvements from compatible evidence.
+
+    Validate baseline and candidate records and require matching initial observations
+    for their paired reset seeds before comparing their means.
+    """
     enable_subrep()
     from baseline.improvement_calculator import ImprovementCalculator
     validate_evidence(baseline, contract)

@@ -25,10 +25,16 @@ FINDINGS = [
 
 
 def write_json(path, value):
+    """Write readable finite JSON for generated delivery metadata."""
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
 
 
 def main():
+    """Validate supplied test evidence and archive an existing measured run.
+
+    Generate provenance, dependency and audit records and the Word implementation
+    report without rerunning the experiment.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", type=Path, default=ROOT / "artifacts/audit-fixed-final")
     parser.add_argument("--tests", type=Path, default=ROOT / "artifacts/audit-fixed-tests-final.xml")
@@ -87,6 +93,7 @@ def main():
 
 
 def build_word(report, count):
+    """Build the implementation Word report from measured results and test counts."""
     doc = Document()
     section = doc.sections[0]
     section.top_margin = section.bottom_margin = Inches(.65)
@@ -95,15 +102,27 @@ def build_word(report, count):
     doc.styles["Normal"].font.size = Pt(10)
     section.header.paragraphs[0].text = "MetaMo–SubRep | Validated implementation and audit resolution"
     section.footer.paragraphs[0].text = "24 November 2026 • MO-LunarLander • two environment objectives"
-    def p(text): doc.add_paragraph(text)
-    def h(text): doc.add_heading(text, 1)
-    def page(): doc.add_page_break()
+    def p(text):
+        """Append a body paragraph to the Word report."""
+        doc.add_paragraph(text)
+
+    def h(text):
+        """Append a level-one section heading to the Word report."""
+        doc.add_heading(text, 1)
+
+    def page():
+        """Start a new page in the Word report."""
+        doc.add_page_break()
+
     def table(headers, rows):
+        """Append a styled table containing the supplied headings and rows."""
         t = doc.add_table(rows=1, cols=len(headers)); t.style = "Light Shading Accent 1"
         for cell, v in zip(t.rows[0].cells, headers): cell.text = str(v)
         for row in rows:
             for cell, v in zip(t.add_row().cells, row): cell.text = str(v)
+
     def code(text):
+        """Append a monospace code or command block to the Word report."""
         run = doc.add_paragraph().add_run(text); run.font.name = "Consolas"; run.font.size = Pt(8)
 
     doc.add_heading("MetaMo–SubRep integration", 0)

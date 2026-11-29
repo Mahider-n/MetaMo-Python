@@ -10,19 +10,29 @@ from .persistence import atomic_write_json
 
 class FeedbackReviews:
     def __init__(self, repository):
+        """Locate the repository's durable anomaly and suspension state."""
         self.repository = repository
         self.path = repository.root / "feedback.json"
 
     def read(self):
+        """Load review state or return empty events and suspension lists."""
         return json.loads(self.path.read_text()) if self.path.exists() else {"events": [], "suspended": []}
 
     def save(self, state):
+        """Atomically persist review events and suspended skill identities."""
         atomic_write_json(self.path, state)
 
     def repair_requests(self):
+        """Return open or repair-required events that still need a replacement."""
         return [e for e in self.read()["events"] if e.get("status", "open") in ("open", "repair_required")]
 
     def enqueue(self, event_id, review_repository, replacement):
+        """Queue evaluation of a new immutable replacement in the original lineage.
+
+        Verify the anomalous artifact and require the separate review repository's
+        measurement protocol to include the anomaly seed. Reuse an existing queued
+        request rather than creating another one for the event.
+        """
         state = self.read()
         event = next(e for e in state["events"] if e["event_id"] == event_id)
         original = self.repository.manifests[event["skill_id"]]["behavior"]
@@ -31,7 +41,6 @@ class FeedbackReviews:
         if (replacement.skill_id == original["skill_id"]
                 or (replacement.lineage_id or replacement.action.id) != original["lineage_id"]):
             raise BoundaryError("IDENTITY_CONFLICT", "review requires a new immutable version in the same lineage")
-        # The anomaly start must be included in the declared comparison protocol.
         if event["outcome"]["seed"] not in review_repository.contract.seeds:
             raise BoundaryError("SCHEMA_MISMATCH", "review evidence must include the anomalous reset seed")
         review_repository.verify_ready()
@@ -44,6 +53,11 @@ class FeedbackReviews:
         return request
 
     def dispatch(self, review_repository, evaluation_env, epsilon=0):
+        """Evaluate the next review request and persist its replacement resolution.
+
+        Mark admission as resolved with replacement or retain repair-required status;
+        the original certificate and suspension are left intact.
+        """
         dispatched = review_repository.scheduler.dispatch(review_repository, evaluation_env, epsilon=epsilon)
         if dispatched is None:
             return None

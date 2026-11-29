@@ -22,6 +22,7 @@ class CandidateSkill:
     lineage_id: str | None = None
 
     def metadata(self):
+        """Return the versioned skill identity and validated action descriptors."""
         return {"skill_id": self.skill_id, "action": action_record(self.action),
                 "loader": self.loader, "artifact_digest": self.artifact_digest,
                 "behavior_version": self.behavior_version, "provider": self.provider,
@@ -37,6 +38,11 @@ class PolicyBinding:
     provider_version: str
 
     def digest(self):
+        """Fingerprint the exact factory and its declared configuration and artifacts.
+
+        Include source, entrypoint code, defaults, closure values, referenced globals,
+        and provider version; reject executable dependencies that cannot be tracked.
+        """
         if not self.artifact_paths or not self.provider_version:
             raise BoundaryError("UNRESOLVED_EXECUTABLE", "versioned provider artifacts required")
         import inspect
@@ -74,11 +80,17 @@ class PolicyBinding:
 
 
 class AtomicCandidateProvider(Protocol):
-    def candidates(self) -> tuple[CandidateSkill, ...]: ...
-    def bindings(self) -> dict[str, PolicyBinding]: ...
+    def candidates(self) -> tuple[CandidateSkill, ...]:
+        """Return the provider's versioned candidate-skill descriptions."""
+        ...
+
+    def bindings(self) -> dict[str, PolicyBinding]:
+        """Return executable factory bindings indexed by candidate loader name."""
+        ...
 
 
 def artifact_digest(loader):
+    """Fingerprint the source and SubRep artifacts used by a built-in controller."""
     paths = [Path(__file__), SUBREP / "env/lunar_lander_wrapper.py",
              SUBREP / "env/skill_executor.py"]
     if loader in ("ppo_deterministic", "ppo_stochastic", "ppo_noisy", "ppo_then_side_tradeoff"):
@@ -92,11 +104,16 @@ def artifact_digest(loader):
 
 class Registry:
     def __init__(self, candidates, bindings=None):
+        """Validate unique action and skill identities before registering controllers.
+
+        Keep explicit factory bindings read-only and verify every candidate's declared
+        artifacts before any rollout can resolve it.
+        """
         self._bindings = MappingProxyType(dict(bindings or {}))
         self._by_action = {}
         self._by_skill = {}
         for candidate in candidates:
-            candidate.metadata()  # Strict action checks before any rollout.
+            candidate.metadata()
             if candidate.action.id in self._by_action or candidate.skill_id in self._by_skill:
                 raise BoundaryError("IDENTITY_CONFLICT", "duplicate action or skill version")
             if not candidate.skill_id.endswith("." + candidate.behavior_version):
@@ -106,6 +123,7 @@ class Registry:
             self._by_skill[candidate.skill_id] = candidate
 
     def verify(self, candidate):
+        """Check a candidate's environment, schema, provider, and executable fingerprint."""
         if candidate.environment != "mo-lunar-lander-v3" or candidate.objective_schema != "safety_fuel_v1":
             raise BoundaryError("SCHEMA_MISMATCH", candidate.skill_id)
         binding = self.bindings.get(candidate.loader)
@@ -116,6 +134,7 @@ class Registry:
             raise BoundaryError("ARTIFACT_CHANGED", candidate.skill_id)
 
     def resolve(self, action):
+        """Resolve an action to its verified skill and require identical descriptors."""
         action_record(action)
         candidate = self._by_action.get(action.id)
         if candidate is None:
@@ -126,6 +145,7 @@ class Registry:
         return candidate
 
     def by_skill(self, skill_id):
+        """Return a skill by versioned ID after verifying its current artifacts."""
         candidate = self._by_skill.get(skill_id)
         if candidate is None:
             raise BoundaryError("UNKNOWN_BEHAVIOR", skill_id)
@@ -134,13 +154,20 @@ class Registry:
 
     @property
     def bindings(self):
+        """Expose the read-only mapping of custom executable factories."""
         return self._bindings
 
     @property
     def candidates(self):
+        """Return registered candidates in their original action insertion order."""
         return tuple(self._by_action.values())
 
     def policy(self, candidate, seed):
+        """Construct a fresh seeded callable for the candidate's verified behavior.
+
+        Use a bound provider factory or load the bundled PPO checkpoint with the
+        requested variant. Fixed and random controllers use the same four engine actions.
+        """
         self.verify(candidate)
         if candidate.loader in self.bindings:
             policy = self.bindings[candidate.loader].factory(seed)
@@ -154,6 +181,7 @@ class Registry:
             rng = np.random.default_rng(seed)
             steps = 0
             def policy(obs):
+                """Choose a PPO action with the configured stochastic, noisy, or side variant."""
                 nonlocal steps
                 steps += 1
                 if candidate.loader == "ppo_then_side_tradeoff" and steps >= 30:
@@ -175,7 +203,12 @@ class Registry:
 
 
 def controlled_registry(extended=False):
-    """SubRep's controlled pool, using its supplied PPO artifact; no training."""
+    """Build the six-controller pool or its nine-controller experimental extension.
+
+    Reuse SubRep's supplied PPO without training. Goal correlations and risk values
+    are illustrative descriptors; zero predicted goal deltas avoid inventing eight
+    observed goal effects from the two measured rewards.
+    """
     enable_subrep()
     profiles = {
         "ppo_deterministic": ([.8, .6, .8, .4, .2, .6, .8, .1], .2),
@@ -192,7 +225,5 @@ def controlled_registry(extended=False):
     candidates = []
     for loader, (alignment, risk) in profiles.items():
         action = Action(f"lander.{loader}", np.asarray(alignment), risk, np.zeros(8))
-        # Predictions are illustrative motivational descriptors, not evidence.
-        # Zero delta avoids inventing eight observed goal effects from two rewards.
         candidates.append(CandidateSkill(f"lander.{loader}.v1", action, loader, artifact_digest(loader)))
     return Registry(candidates)

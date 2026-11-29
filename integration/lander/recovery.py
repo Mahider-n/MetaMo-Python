@@ -7,7 +7,12 @@ from .persistence import write_json
 
 
 def approve_backup(repository, skill_id, path, minimum_success_rate=.2, maximum_crash_rate=.2):
-    """Engineering validation policy, not a claim of universal safe control."""
+    """Approve a global CDS skill under configured empirical backup thresholds.
+
+    Require at least five episodes and acceptable landing and crash rates. Save
+    an approval bound to the behavior, evidence, and exact evaluated seed/start
+    pairs; approval is not a guarantee of success at arbitrary states.
+    """
     if not 0 <= minimum_success_rate <= 1 or not 0 <= maximum_crash_rate <= 1:
         raise ValueError("backup rate thresholds must be in [0,1]")
     candidate, cert = repository.verify_entry(skill_id)
@@ -35,10 +40,17 @@ def approve_backup(repository, skill_id, path, minimum_success_rate=.2, maximum_
 
 class RecoveryPolicy:
     def __init__(self, repository, approval_path=None):
+        """Bind the certified repository and optional backup-approval path."""
         self.repository = repository
         self.path = Path(approval_path) if approval_path else None
 
     def applicable(self, observation, deadline, seed=None):
+        """Return a verified applicable backup record or a rejection reason.
+
+        Check approval integrity, suspension, evidence, empirical thresholds, and the
+        observed start before the deadline. When supplied, the seed must match that
+        evaluated start; an observation alone does not authorize arbitrary midflight use.
+        """
         import time
         if self.path is None or time.monotonic() >= deadline:
             return None, "NO_APPLICABLE_BACKUP"
