@@ -396,13 +396,14 @@ class TestSelect:
         assert res.selection.action_id == "lander.good"
         assert res.eligible_actions[0] is a["good"]  # caller's exact object is preserved
 
-    def test_deadline_exhausted_returns_stop(self, pool):
+    def test_blocked_decision_callback_cannot_block_host(self, pool):
+        """An 800 ms callback cannot hold the host past its bounded waiting allowance."""
         repo, a = pool
-        repo.registry.delay = 1.0
-        c = Coordinator(repo, decision_budget_seconds=0.2)
+        repo.registry.delay = 0.8
+        c = Coordinator(repo, decision_budget_seconds=0.05)
         t = time.monotonic()
         res = c.select(OBS, STIM, [a["good"]])
-        assert time.monotonic() - t < 0.8
+        assert time.monotonic() - t < 0.15
         assert res.selection is None and res.recovery.reason == "DECISION_BUDGET_EXHAUSTED"
 
     def test_trace_is_written_as_jsonl(self, pool, tmp_path):
@@ -731,17 +732,43 @@ class TestScheduler:
             s.begin(second)
         assert code(e) == "REEVALUATION_UNAVAILABLE"
 
-    def test_dispatch_order_uses_the_penalty_after_decay(self, tmp_path):
+    def test_old_queued_request_cannot_enter_reopened_epoch(self, tmp_path):
+        """Reopening a budget invalidates older requests even when attempt counts match."""
+        t = [1000.0]
+        s = self.make(tmp_path, t, cooldown_seconds=1.0, max_retries=1)
+        key = s.observe(self.rejection())
+        t[0] += 2
+        first = s.request(key, replace(make_candidate("x"), artifact_digest="v2"), "behavior_revision", "v2")
+        old = s.request(key, replace(make_candidate("x"), artifact_digest="v3"), "behavior_revision", "v3")
+        s.begin(first)
+        s.finish(first, admitted=False)
+        t[0] += 2
+        new = s.request(key, replace(make_candidate("x"), artifact_digest="v4"), "behavior_revision", "v4")
+        assert old["attempt_count"] == new["attempt_count"] == 0
+        assert (old["epoch"], new["epoch"]) == (0, 1)
+        assert old["request_id"] not in s.state["pending_requests"]
+        restored = self.make(tmp_path, t, cooldown_seconds=1.0, max_retries=1)
+        with pytest.raises(BoundaryError) as exc:
+            restored.begin(old)
+        assert code(exc) == "REEVALUATION_UNAVAILABLE"
+        restored.begin(new)
+        assert restored.state["entries"][key]["attempts"] == 1
+
+    def test_dispatch_priority_is_recomputed_after_decay(self, tmp_path):
+        """Dispatch uses current penalties when cached queue priorities disagree."""
         t = [0.0]
         s = self.make(tmp_path, t, half_life_seconds=100.0, cooldown_seconds=1.0)
-        old_heavy = s.observe({**self.rejection("ea", deficit=10.0), "skill_id": "lander.a.v1"})  # penalty 2.0 at t=0
+        old_heavy = s.observe({**self.rejection("ea", deficit=10.0), "skill_id": "lander.a.v1"})
+        t[0] = 1.0
+        first = s.request(old_heavy, replace(make_candidate("a"), artifact_digest="v-a"), "behavior_revision", "v-a")
         t[0] = 300.0
-        recent_light = s.observe({**self.rejection("eb", deficit=2.0), "skill_id": "lander.b.v1"})  # penalty 1.2 at t=300
+        recent_light = s.observe({**self.rejection("eb", deficit=2.0), "skill_id": "lander.b.v1"})
         t[0] = 301.0
-        for key, name in ((old_heavy, "a"), (recent_light, "b")):
-            digest_ = "v-" + name
-            s.request(key, replace(make_candidate(name), artifact_digest=digest_), "behavior_revision", digest_)
-        assert s.next_due()["skill_id"] == "lander.a.v1"  # 2.0 decayed to ~0.25, 1.2 has barely decayed
+        second = s.request(recent_light, replace(make_candidate("b"), artifact_digest="v-b"), "behavior_revision", "v-b")
+        assert first["priority"] < second["priority"]
+        due = s.next_due()
+        assert due["skill_id"] == "lander.a.v1"
+        assert due["priority"] > second["priority"]
 
     def test_nothing_due_means_nothing_to_dispatch(self, tmp_path):
         assert self.make(tmp_path, [1000.0]).next_due() is None

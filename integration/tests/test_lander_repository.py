@@ -7,6 +7,7 @@ Run:  PYTHONPATH=external/subrep python -m pytest integration/tests -q
 """
 from dataclasses import replace
 import json
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -24,10 +25,10 @@ from dataclasses import asdict
 from core.state import Action, MotivationalState, Stimulus
 from integration.lander import coordinator as coord_mod
 from integration.lander import evidence as evidence_mod
-from integration.lander.contracts import BoundaryError, MeasurementContract
+from integration.lander.contracts import BoundaryError, MeasurementContract, digest
 from integration.lander.coordinator import Coordinator
 from integration.lander.motives import project
-from integration.lander.recovery import approve_backup
+from integration.lander.recovery import RecoveryPolicy, approve_backup
 from integration.lander.evidence import summarize
 from integration.lander.registry import CandidateSkill, Registry, artifact_digest
 
@@ -279,6 +280,23 @@ class TestCoordinatorOnRealRepository:
     def coordinator(self, world, **kw):
         return Coordinator(world.repo, deadline_mode="cooperative", **kw)
 
+    def test_eligible_contract_contains_all_certificate_references(self, world):
+        """Every eligible action, including the unselected one, names its certificate."""
+        admit_good(world)
+        world.repo.admit(world.c["noop"], world.repo.baseline)
+        host = self.coordinator(world)
+        proposals = [world.c[name].action for name in ("good", "noop", "bad")]
+        result = host.select(START, STIM, proposals)
+        assert len(result.eligible_actions) == 2
+        assert set(result.certificate_references) == {action.id for action in result.eligible_actions}
+        for action in result.eligible_actions:
+            candidate = world.registry.resolve(action)
+            cert = world.repo.verify_entry(candidate.skill_id)[1]
+            assert result.certificate_references[action.id] == {
+                "skill_id": candidate.skill_id, "certificate_digest": digest(cert.to_dict())}
+        assert result.selection.geometry.objective_names == ("safety", "fuel")
+        assert result.selection.behavior_version == "v1"
+
     def test_only_certified_controllers_are_eligible(self, world):
         admit_good(world)
         world.repo.admit(world.c["bad"], world.ev["bad"])
@@ -310,8 +328,10 @@ class TestCoordinatorOnRealRepository:
             [0.9] + START[1:], STIM, [world.c["bad"].action])
         assert res.recovery.outcome == "stop" and res.recovery.reason == "BACKUP_NOT_APPLICABLE"
 
-    def test_unexpected_crash_leads_to_a_certified_replacement(self, world, tmp_path, monkeypatch):
+    def test_feedback_queues_repair_and_certifies_new_version_without_rewriting_old(self, world, tmp_path, monkeypatch):
+        """Certify a supplied replacement while retaining the original evidence and suspension."""
         admit_good(world)
+        original = world.repo.verify_entry("lander.main_engine.v1")[1].to_dict()
         c = self.coordinator(world, suspend_unexpected=True)
         selection = c.select(START, STIM, [world.c["good"].action]).selection
         self.result = outcome(crashed=True)
@@ -335,6 +355,47 @@ class TestCoordinatorOnRealRepository:
         assert state["events"][0]["status"] == "resolved_with_replacement"
         assert state["suspended"] == ["lander.main_engine.v1"]  # a passing repeat never unsuspends the original
         assert review_repo.verify_ready() == ["lander.main_engine_fix.v2"]
+        assert world.repo.verify_entry("lander.main_engine.v1")[1].to_dict() == original
+        assert state["events"][0]["resolution"]["certificate"]["skill_id"] == "lander.main_engine_fix.v2"
+
+    def test_suspended_backup_is_blocked_after_anomaly_and_restart(self, world, tmp_path, monkeypatch):
+        """Persisted suspension blocks normal use and both pending and new backup use."""
+        admit_good(world)
+        approval = tmp_path / "backup.json"
+        approve_backup(world.repo, "lander.main_engine.v1", approval)
+        waiting = self.coordinator(world, backup_approval=approval)
+        pending = waiting.select(START, STIM, [world.c["bad"].action]).recovery
+        assert pending.outcome == "backup"
+        host = self.coordinator(world, suspend_unexpected=True)
+        selection = host.select(START, STIM, [world.c["good"].action]).selection
+        self.result = outcome(crashed=True)
+        host.execute(selection, None, START, 42)
+        monkeypatch.setattr(coord_mod, "rollout", lambda *a, **k: pytest.fail("suspended backup executed"))
+        with pytest.raises(BoundaryError, match="SUSPENDED_FOR_REEVALUATION"):
+            waiting.execute_recovery(pending, None, START, 42)
+        restored = CertifiedRepository(world.root, world.registry, CONTRACT)
+        restored.load()
+        restarted = Coordinator(restored, backup_approval=approval, deadline_mode="cooperative")
+        normal = restarted.select(START, STIM, [world.c["good"].action])
+        assert dict(normal.rejected) == {"lander.main_engine": "SUSPENDED_FOR_REEVALUATION"}
+        backup = restarted.select(START, STIM, [world.c["bad"].action])
+        assert (backup.recovery.outcome, backup.recovery.reason) == ("stop", "SUSPENDED_FOR_REEVALUATION")
+
+    def test_backup_has_no_unmeasured_margin_and_checks_seed_on_execution(self, world, tmp_path, monkeypatch):
+        """Reject an unevaluated nearby start and a seed paired with a different start."""
+        admit_good(world)
+        approval = tmp_path / "backup.json"
+        approve_backup(world.repo, "lander.main_engine.v1", approval)
+        policy = RecoveryPolicy(world.repo, approval)
+        assert policy.applicable(START, time.monotonic() + 5, seed=42)[0] is not None
+        nearby = [START[0] + 1e-4, *START[1:]]
+        assert policy.applicable(nearby, time.monotonic() + 5)[1] == "BACKUP_NOT_APPLICABLE"
+        host = self.coordinator(world, backup_approval=approval)
+        pending = host.select(START, STIM, [world.c["bad"].action]).recovery
+        assert pending.outcome == "backup"
+        monkeypatch.setattr(coord_mod, "rollout", lambda *a, **k: pytest.fail("wrong-seed backup executed"))
+        with pytest.raises(BoundaryError, match="BACKUP_NOT_APPLICABLE"):
+            host.execute_recovery(pending, None, START, 43)
 
     def test_review_needs_a_new_version_in_the_same_lineage(self, world, tmp_path):
         admit_good(world)

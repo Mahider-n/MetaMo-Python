@@ -29,6 +29,30 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
 
 
+def validate_test_evidence(path):
+    """Return the passing test count only when all required regressions passed.
+
+    Reject failed suites, missing regression IDs, and required tests reported as
+    skipped or expected failures before publishing any delivery files.
+    """
+    root = ET.parse(path).getroot()
+    suites = list(root.iter("testsuite"))
+    cases = list(root.iter("testcase"))
+    if (any(int(s.get("failures", 0)) or int(s.get("errors", 0)) for s in suites)
+            or any(c.find("failure") is not None or c.find("error") is not None for c in cases)):
+        raise ValueError("Test evidence contains failures or errors; delivery cannot be published")
+    required = {finding[4] for finding in FINDINGS if finding[4].startswith("test_")}
+    names = {case.get("name") for case in cases}
+    missing = required - names
+    if missing:
+        raise ValueError("Missing required regression tests: " + ", ".join(sorted(missing)))
+    passed = [case for case in cases if case.find("skipped") is None]
+    unpassed = required - {case.get("name") for case in passed}
+    if unpassed:
+        raise ValueError("Required regression tests did not pass: " + ", ".join(sorted(unpassed)))
+    return len(passed)
+
+
 def main():
     """Validate supplied test evidence and archive an existing measured run.
 
@@ -41,19 +65,15 @@ def main():
     args = parser.parse_args()
     run = args.run.resolve()
     report = json.loads((run / "report.json").read_text())
+    try:
+        count = validate_test_evidence(args.tests)
+    except (OSError, ValueError, ET.ParseError) as exc:
+        parser.error(str(exc))
     validation = ROOT / "integration/docs/validation"
     validation.mkdir(parents=True, exist_ok=True)
     for name in ("report.json", "model_validation.json"):
         shutil.copy2(run / name, validation / name)
     shutil.copy2(args.tests, validation / "tests.xml")
-    suites = list(ET.parse(args.tests).getroot().iter("testsuite"))
-    count = sum(int(s.get("tests", 0)) for s in suites)
-    failed = sum(int(s.get("failures", 0)) + int(s.get("errors", 0)) for s in suites)
-    assert failed == 0, "Do not publish closure with a failed validation suite"
-    names = {case.get("name") for case in ET.parse(args.tests).getroot().iter("testcase")}
-    for finding in FINDINGS:
-        if finding[4].startswith("test_"):
-            assert finding[4] in names, finding[4]
     with ZipFile(validation / "full-evidence.zip", "w", ZIP_DEFLATED) as archive:
         for p in sorted(run.rglob("*")):
             if p.is_file() and not p.is_symlink():
@@ -67,14 +87,14 @@ def main():
                ROOT / "category/bimonad.py", Path(__file__), *sorted((ROOT / "integration").rglob("*.py")),
                ]
     write_json(validation / "delivery_sources.json", {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources})
-    closure = {"date": "2026-11-24", "tests": count, "failures": failed,
+    closure = {"date": "2026-11-24", "tests": count, "failures": 0,
                "findings": [{"id": f[0], "status": "addressed", "title": f[1], "source": f[2], "resolution": f[3], "evidence": f[4]} for f in FINDINGS],
                "excluded": ["optional symbolic integration", "eight-objective goal measurements"],
                "acceptance_scope": "Linux single-writer atomic-controller host; process-watchdog wall-clock waiting budget with OS scheduling/IPC overhead, not hard real time"}
     (ROOT / "integration/docs/audit").mkdir(parents=True, exist_ok=True)
     write_json(ROOT / "integration/docs/audit/resolution.json", closure)
     resolution = ["AUDIT RESOLUTION — 24 November 2026", "", "Baseline: findings A1–A4 and L1–L6 from the implementation audit.",
-                  "This resolution supersedes its open findings for the current sources.", f"Validation: {count} passed, {failed} failures/errors.", ""]
+                  "This resolution supersedes its open findings for the current sources.", f"Validation: {count} passed, 0 failures/errors.", ""]
     for identifier, title, source, description, test in FINDINGS:
         location = source if source.startswith("integration/") else "integration/lander/" + source
         resolution.extend([identifier + " — ADDRESSED: " + title, "Source: " + location,

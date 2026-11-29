@@ -27,7 +27,7 @@ def main():
         "test_skill_library", "test_support_geometry", "test_mdn_support_pipeline",
         "test_certificate_mdn_audit_storage", "test_zero_shot_reuse")]]
     env = {**os.environ, "PYTHONPATH": str(ROOT / "external/subrep")}
-    subprocess.run([sys.executable, "-m", "pytest", *tests, "-q", f"--junitxml={test_xml}"], cwd=ROOT, env=env, check=True)
+    subprocess.run([sys.executable, "-m", "pytest", *tests, "--run-pipeline", "-q", f"--junitxml={test_xml}"], cwd=ROOT, env=env, check=True)
     subprocess.run([sys.executable, "-m", "integration.lander.complete", "--output", str(output)], cwd=ROOT, check=True)
     subprocess.run([sys.executable, str(ROOT / "integration/scripts/build_delivery.py"), "--run", str(output), "--tests", str(test_xml)], cwd=ROOT, check=True)
 

@@ -208,8 +208,11 @@ class TestVendor:
         with pytest.raises(RuntimeError, match="collision"):
             vendor.enable_subrep()
 
-    def test_enabling_twice_adds_the_path_once(self):
+    def test_enabling_twice_adds_the_path_once(self, monkeypatch):
+        """Test path insertion independently of PYTHONPATH and upstream test setup."""
+        monkeypatch.setattr(sys, "path", [path for path in sys.path if path != str(vendor.SUBREP)])
         vendor.enable_subrep()
+        assert sys.path.count(str(vendor.SUBREP)) == 1
         vendor.enable_subrep()
         assert sys.path.count(str(vendor.SUBREP)) == 1
 

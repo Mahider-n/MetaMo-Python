@@ -3,15 +3,14 @@
 Slow and environment-bound, so it is skipped unless you pass the flag:
     PYTHONPATH=external/subrep python -m pytest integration/tests --run-pipeline -q
 
-Needs mo-gymnasium, gymnasium, box2d-py, torch and hyperon. Missing packages skip the module.
-On a simulator version other than the contract's, conftest.py reports the pinned version to the
-code under test (and warns), so the tests still run.
+Needs mo-gymnasium, gymnasium, box2d-py, torch and hyperon. Missing packages or
+simulator versions incompatible with the measurement contract produce explicit skips.
 """
 from types import SimpleNamespace
 
 import pytest
 
-pytestmark = pytest.mark.pipeline
+pytestmark = [pytest.mark.pipeline, pytest.mark.usefixtures("require_supported_simulator")]
 
 for package in ("hyperon", "torch"):  # explicit, so the skip never depends on import order
     pytest.importorskip(package)
@@ -44,10 +43,17 @@ PILOT, IDLE = "lander.ppo_deterministic.v1", "lander.noop.v1"
 
 @pytest.fixture(scope="module")
 def sim():
+    """Provide independent evaluation and operational environments and close both."""
+    environments = []
     try:
-        return make_environment(CONTRACT), make_environment(CONTRACT)  # evaluation, operational
+        environments.append(make_environment(CONTRACT))
+        environments.append(make_environment(CONTRACT))
+        yield tuple(environments)
     except ImportError as exc:
         pytest.skip(f"simulator unavailable: {exc}")
+    finally:
+        for environment in environments:
+            environment.close()
 
 
 @pytest.fixture(scope="module")

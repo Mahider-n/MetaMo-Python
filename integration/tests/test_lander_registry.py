@@ -228,6 +228,27 @@ class TestPolicyBinding:
         action = Action("lander.custom", np.full(8, 0.5), 0.2, np.zeros(8))
         return CandidateSkill("lander.custom.v1", action, "custom", binding.digest(), provider=binding.provider_version)
 
+    def test_exact_factory_entrypoint_and_defaults_are_bound(self, weights, monkeypatch):
+        """Distinguish same-file factories and changed defaults, and lock registry bindings."""
+        def first(seed, action=1):
+            """Construct a controller using the configured default action."""
+            return lambda obs: action
+
+        def second(seed, action=1):
+            """Construct another controller with the same default action."""
+            return lambda obs: action
+
+        binding = PolicyBinding(first, (str(weights),), "p1")
+        original = binding.digest()
+        assert PolicyBinding(second, (str(weights),), "p1").digest() != original
+        monkeypatch.setattr(first, "__defaults__", (2,))
+        assert binding.digest() != original
+        candidate = self.candidate(binding)
+        registry = Registry([candidate], {"custom": binding})
+        assert registry.policy(candidate, 42)(OBS[0]) == 2
+        with pytest.raises(TypeError):
+            registry.bindings["custom"] = PolicyBinding(second, (str(weights),), "p1")
+
     def test_digest_pins_config_artifact_and_provider_version(self, weights):
         base = PolicyBinding(make_factory(2), (str(weights),), "p1")
         assert base.digest() == PolicyBinding(make_factory(2), (str(weights),), "p1").digest()

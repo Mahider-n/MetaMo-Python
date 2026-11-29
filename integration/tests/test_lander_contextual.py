@@ -95,10 +95,16 @@ def world(tmp_path, checkpoint):
 # ------------------------------------------------------------- training
 
 class TestTraining:
-    def test_checkpoint_passes_held_out_acceptance(self, trained):
+    def test_contextual_checkpoint_has_disjoint_heldout_acceptance(self, trained):
+        """Approve separate held-out contexts only when every gate and selector passes."""
         metadata = trained[1]
         assert metadata["approved"] and contextual.accepted(metadata["validation"])
         assert not set(metadata["train_seeds"]) & set(metadata["validation_seeds"])
+        assert metadata["validation"]["contexts"] == len(VALIDATION) * 16
+        assert set(metadata["validation"]["per_gate_agreement"]) == {"CDS", "PDS_5"}
+        assert set(metadata["validation"]["per_selector_agreement"]) == {"subrep_filter_then_magus", "subrep_selects"}
+        assert all(value >= 0.9 for value in metadata["validation"]["per_gate_agreement"].values())
+        assert all(value >= 0.9 for value in metadata["validation"]["per_selector_agreement"].values())
 
     @pytest.mark.parametrize("train, validation, epochs", [
         (TRAIN, (5, 6), 10), (TRAIN, (), 10), ((), VALIDATION, 10), (TRAIN, VALIDATION, 0)])
