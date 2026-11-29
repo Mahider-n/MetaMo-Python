@@ -5,8 +5,8 @@ import math
 from pathlib import Path
 import time
 import uuid
-from .contracts import BoundaryError, MeasurementContract, digest, file_digest
-from .persistence import atomic_write_json
+from integration.lander.shared.contracts import BoundaryError, MeasurementContract, digest, file_digest
+from integration.lander.repository.persistence import atomic_write_json
 
 
 @dataclass(frozen=True)
@@ -123,7 +123,7 @@ class ReevaluationScheduler:
         if reason == "context_change" and (entry["scope"] == "FULL_SIMPLEX" or context_id == entry.get("context_id")):
             raise BoundaryError("NO_RECONSIDERATION_TRIGGER", "pure motive changes do not invalidate global evidence; contextual region must actually change")
         if reason == "additional_evidence":
-            from .evidence import validate_evidence
+            from integration.lander.evaluation.evidence import validate_evidence
             if not evidence_reference or file_digest(Path(evidence_reference)) != change_token:
                 raise BoundaryError("NO_RECONSIDERATION_TRIGGER", "additional evidence requires a matching file digest")
             evidence = json.loads(Path(evidence_reference).read_text())
@@ -200,7 +200,7 @@ class ReevaluationScheduler:
         Verify the requested artifact and context, claim the retry, and finish its state
         on both admission results and raised evaluation errors.
         """
-        from .evidence import collect
+        from integration.lander.evaluation.evidence import collect
         candidate = repository.registry.by_skill(request["skill_id"])
         if candidate.artifact_digest != request["artifact_digest"]:
             raise BoundaryError("ARTIFACT_CHANGED", "requested artifact changed")

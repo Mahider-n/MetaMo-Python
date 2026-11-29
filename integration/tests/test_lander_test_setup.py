@@ -3,8 +3,8 @@ from importlib.metadata import PackageNotFoundError
 
 import pytest
 
-from integration.lander import evidence
-from integration.lander.contracts import MeasurementContract
+from integration.lander.evaluation import evidence
+from integration.lander.shared.contracts import MeasurementContract
 from . import conftest as setup
 
 

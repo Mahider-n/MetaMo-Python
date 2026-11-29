@@ -3,7 +3,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 import pytest
 
-from integration.lander.contracts import MeasurementContract
+from integration.lander.shared.contracts import MeasurementContract
 
 
 def pytest_addoption(parser):

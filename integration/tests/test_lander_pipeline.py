@@ -15,8 +15,8 @@ pytestmark = [pytest.mark.pipeline, pytest.mark.usefixtures("require_supported_s
 for package in ("hyperon", "torch"):  # explicit, so the skip never depends on import order
     pytest.importorskip(package)
 try:
-    from integration.lander.evidence import collect, make_environment
-    from integration.lander.storage import CertifiedRepository
+    from integration.lander.evaluation.evidence import collect, make_environment
+    from integration.lander.repository.storage import CertifiedRepository
 except (RuntimeError, ImportError) as exc:
     pytest.skip(f"simulator stack unavailable: {exc}", allow_module_level=True)
 
@@ -28,13 +28,13 @@ from core.state import MotivationalState, Stimulus
 from integration.lander import __main__ as phase1
 from integration.lander import complete
 from integration.lander.complete import populate
-from integration.lander.contextual import ContextualModel, train_checkpoint
-from integration.lander.contracts import MeasurementContract, digest, file_digest
-from integration.lander.coordinator import Coordinator
-from integration.lander.experiments import training_rows
-from integration.lander.motives import project
-from integration.lander.recovery import approve_backup
-from integration.lander.registry import controlled_registry
+from integration.lander.motivation.contextual import ContextualModel, train_checkpoint
+from integration.lander.shared.contracts import MeasurementContract, digest, file_digest
+from integration.lander.runtime.coordinator import Coordinator
+from integration.lander.evaluation.experiments import training_rows
+from integration.lander.motivation.motives import project
+from integration.lander.runtime.recovery import approve_backup
+from integration.lander.skills.registry import controlled_registry
 
 CONTRACT = MeasurementContract()
 STIM = Stimulus(0.2, 0.5, 0.5, 0.2)

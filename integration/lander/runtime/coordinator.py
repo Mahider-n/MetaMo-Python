@@ -9,11 +9,11 @@ from core.state import MotivationalState, Stimulus
 from dynamics.coherence import blend_states
 from magus.decision import MagusDecision
 from openpsi.appraisal import OpenPsiAppraisal
-from .contracts import BoundaryError, action_record, budget, canonical, digest, vector, weights
-from .evidence import rollout
-from .motives import MotiveGeometry, project, robust_score
-from .recovery import RecoveryPolicy
-from .reviews import FeedbackReviews
+from integration.lander.shared.contracts import BoundaryError, action_record, budget, canonical, digest, vector, weights
+from integration.lander.evaluation.evidence import rollout
+from integration.lander.motivation.motives import MotiveGeometry, project, robust_score
+from integration.lander.runtime.recovery import RecoveryPolicy
+from integration.lander.repository.reviews import FeedbackReviews
 
 
 def state_record(state):
@@ -206,7 +206,7 @@ class Coordinator:
         """
         if self.deadline_mode == "cooperative":
             return self._select_impl(observation, stimulus, actions)
-        from .deadlines import run_decision
+        from integration.lander.runtime.deadlines import run_decision
         started = time.monotonic()
         deadline = started + self.decision_budget_seconds
         self._pending = self._backup_pending = None
@@ -315,7 +315,7 @@ class Coordinator:
             self._pending = None
             raise BoundaryError("STALE_SNAPSHOT", "state, observation, actions or epsilon changed; screen again")
         if self.contextual_model is not None and selection.geometry.region == "MDN_WX":
-            from .contracts import file_digest
+            from integration.lander.shared.contracts import file_digest
             if file_digest(self.contextual_model.path) != selection.geometry.model_digest:
                 self._pending = None
                 raise BoundaryError("STALE_SNAPSHOT", "contextual checkpoint changed; screen again")

@@ -11,16 +11,16 @@ from docx.shared import Inches, Pt
 
 ROOT = Path(__file__).resolve().parents[2]
 FINDINGS = [
-    ("A1", "Exact factory identity", "registry.py", "Entrypoint module/name/code, defaults, closure/global configuration, source and declared artifacts are fingerprinted; registry bindings are read-only.", "test_exact_factory_entrypoint_and_defaults_are_bound"),
-    ("A2", "Suspension across execution paths", "recovery.py", "Backup verification consults durable suspension state before decision and execution; existing approvals cannot bypass suspension.", "test_suspended_backup_is_blocked_after_anomaly_and_restart"),
-    ("A3", "Bounded decision waiting", "deadlines.py", "Default Linux process watchdog isolates decision callbacks. Timeout returns stop without waiting for the callback or doing synchronous trace I/O. OS scheduling/IPC overhead is reported separately; this is not hard real time.", "test_blocked_decision_callback_cannot_block_host"),
-    ("A4", "Retry budget epochs", "scheduler.py", "Epoch IDs are durable; reopening invalidates older queued requests and begin() checks epoch identity.", "test_old_queued_request_cannot_enter_reopened_epoch"),
-    ("L1", "Priority dispatch", "scheduler.py", "next_due()/dispatch() order due requests using current decayed penalty, cooldown and budget, with deterministic ties. The full experiment uses dispatch.", "test_dispatch_priority_is_recomputed_after_decay"),
-    ("L2", "Measured backup domain", "recovery.py", "Removed the expanded box. Approval and execution are restricted to evaluated seed/start pairs, with numerical tolerance 1e-7. No midflight recovery approval is implied.", "test_backup_has_no_unmeasured_margin_and_checks_seed_on_execution"),
-    ("L3", "Feedback-to-recertification", "reviews.py", "Durable repair requests enter the bounded scheduler. A separate comparison protocol includes the anomalous seed; a replacement identity is certified and linked to resolution. Old evidence and old suspension remain unchanged.", "test_feedback_queues_repair_and_certifies_new_version_without_rewriting_old"),
-    ("L4", "Validation scope", "contextual.py / experiments.py", "Held-out CDS/PDS-5 and both selection owners are checked. Both subsystems are measured at every atomic boundary, including full offline bimonad diagnostics. Motivations are fixed inside each rollout. Target-rule agreement and sampled checks are not safety proofs.", "test_contextual_checkpoint_has_disjoint_heldout_acceptance"),
+    ("A1", "Exact factory identity", "skills/registry.py", "Entrypoint module/name/code, defaults, closure/global configuration, source and declared artifacts are fingerprinted; registry bindings are read-only.", "test_exact_factory_entrypoint_and_defaults_are_bound"),
+    ("A2", "Suspension across execution paths", "runtime/recovery.py", "Backup verification consults durable suspension state before decision and execution; existing approvals cannot bypass suspension.", "test_suspended_backup_is_blocked_after_anomaly_and_restart"),
+    ("A3", "Bounded decision waiting", "runtime/deadlines.py", "Default Linux process watchdog isolates decision callbacks. Timeout returns stop without waiting for the callback or doing synchronous trace I/O. OS scheduling/IPC overhead is reported separately; this is not hard real time.", "test_blocked_decision_callback_cannot_block_host"),
+    ("A4", "Retry budget epochs", "repository/scheduler.py", "Epoch IDs are durable; reopening invalidates older queued requests and begin() checks epoch identity.", "test_old_queued_request_cannot_enter_reopened_epoch"),
+    ("L1", "Priority dispatch", "repository/scheduler.py", "next_due()/dispatch() order due requests using current decayed penalty, cooldown and budget, with deterministic ties. The full experiment uses dispatch.", "test_dispatch_priority_is_recomputed_after_decay"),
+    ("L2", "Measured backup domain", "runtime/recovery.py", "Removed the expanded box. Approval and execution are restricted to evaluated seed/start pairs, with numerical tolerance 1e-7. No midflight recovery approval is implied.", "test_backup_has_no_unmeasured_margin_and_checks_seed_on_execution"),
+    ("L3", "Feedback-to-recertification", "repository/reviews.py", "Durable repair requests enter the bounded scheduler. A separate comparison protocol includes the anomalous seed; a replacement identity is certified and linked to resolution. Old evidence and old suspension remain unchanged.", "test_feedback_queues_repair_and_certifies_new_version_without_rewriting_old"),
+    ("L4", "Validation scope", "motivation/contextual.py / evaluation/experiments.py", "Held-out CDS/PDS-5 and both selection owners are checked. Both subsystems are measured at every atomic boundary, including full offline bimonad diagnostics. Motivations are fixed inside each rollout. Target-rule agreement and sampled checks are not safety proofs.", "test_contextual_checkpoint_has_disjoint_heldout_acceptance"),
     ("L5", "Restored delivery", "integration/scripts/build_delivery.py", "Word report, machine-readable metrics, raw evidence/model archive, dependencies, test evidence, source hashes, provenance and README commands are regenerated.", "archive integrity and source-hash verification"),
-    ("L6", "Explicit contracts", "motives.py / coordinator.py", "Geometry includes versioned objective mode/order/units/schema; every eligible action has certificate references. Selections include behavior versions, recovery includes backup digest and NoSelection reference, and outcomes link selection/recovery and geometry.", "test_eligible_contract_contains_all_certificate_references"),
+    ("L6", "Explicit contracts", "motivation/motives.py / runtime/coordinator.py", "Geometry includes versioned objective mode/order/units/schema; every eligible action has certificate references. Selections include behavior versions, recovery includes backup digest and NoSelection reference, and outcomes link selection/recovery and geometry.", "test_eligible_contract_contains_all_certificate_references"),
 ]
 
 
@@ -96,7 +96,8 @@ def main():
     resolution = ["AUDIT RESOLUTION — 24 November 2026", "", "Baseline: findings A1–A4 and L1–L6 from the implementation audit.",
                   "This resolution supersedes its open findings for the current sources.", f"Validation: {count} passed, 0 failures/errors.", ""]
     for identifier, title, source, description, test in FINDINGS:
-        location = source if source.startswith("integration/") else "integration/lander/" + source
+        location = " / ".join(part if part.startswith("integration/") else "integration/lander/" + part
+                              for part in source.split(" / "))
         resolution.extend([identifier + " — ADDRESSED: " + title, "Source: " + location,
                            description, "Evidence: " + test, ""])
     resolution.extend(["REMAINING SCIENTIFIC/PLATFORM LIMITS (not missing required features)",
@@ -166,12 +167,12 @@ def build_word(report, count):
 
     page(); h("1. Architecture, reward semantics and motive conversion")
     table(["Module", "Responsibility"], [
-        ["contracts.py / motives.py", "Strict versioned objectives, finite vectors, 18-value context, normalized weights and epsilon policy."],
-        ["registry.py / evidence.py", "Executable identities, original Action descriptors, actual matched resets and native executor outcomes."],
-        ["persistence.py / storage.py / contextual.py", "Shared durable JSON writes, native certificates, MeTTa/library generations, trained geometry and held-out activation."],
-        ["coordinator.py / deadlines.py", "Shared screening, one final selector, watchdog budget, normal/backup outcome attribution."],
-        ["scheduler.py / reviews.py / recovery.py", "Decayed priority queues, retry epochs, repair-to-replacement workflow and measured backup authority."],
-        ["experiments.py / complete.py", "Reproducible data collection, full evaluation and metrics with explicit denominators."],
+        ["shared/contracts.py / motivation/motives.py", "Strict versioned objectives, finite vectors, 18-value context, normalized weights and epsilon policy."],
+        ["skills/registry.py / evaluation/evidence.py", "Executable identities, original Action descriptors, actual matched resets and native executor outcomes."],
+        ["repository/persistence.py / repository/storage.py / motivation/contextual.py", "Shared durable JSON writes, native certificates, MeTTa/library generations, trained geometry and held-out activation."],
+        ["runtime/coordinator.py / runtime/deadlines.py", "Shared screening, one final selector, watchdog budget, normal/backup outcome attribution."],
+        ["repository/scheduler.py / repository/reviews.py / runtime/recovery.py", "Decayed priority queues, retry epochs, repair-to-replacement workflow and measured backup authority."],
+        ["evaluation/experiments.py / complete.py", "Reproducible data collection, full evaluation and metrics with explicit denominators."],
     ])
     p("The environment is mo-lunar-lander-v3. Canonical measured objectives are [safety, fuel], "
       "both in environment reward units and both larger-is-better. Safety is terminal reward plus "

@@ -5,8 +5,8 @@ from typing import Callable, Protocol
 from types import MappingProxyType
 import numpy as np
 from core.state import Action
-from .contracts import BoundaryError, action_record, digest, file_digest
-from .vendor import SUBREP, enable_subrep
+from integration.lander.shared.contracts import BoundaryError, action_record, digest, file_digest
+from integration.lander.shared.vendor import SUBREP, enable_subrep
 
 
 @dataclass(frozen=True)

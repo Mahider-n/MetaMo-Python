@@ -16,15 +16,15 @@ for package in ("hyperon", "torch"):
 import torch
 
 from core.state import MotivationalState, Stimulus
-from integration.lander import contextual
-from integration.lander import coordinator as coord_mod
-from integration.lander.contextual import ContextualModel, train_checkpoint
-from integration.lander.contracts import BoundaryError
-from integration.lander.coordinator import Coordinator
-from integration.lander.experiments import MagusDecision, MetaMoPseudoBimonad, OpenPsiAppraisal
-from integration.lander.motives import project
-from integration.lander.registry import Registry
-from integration.lander.storage import CertifiedRepository
+from integration.lander.motivation import contextual
+from integration.lander.runtime import coordinator as coord_mod
+from integration.lander.motivation.contextual import ContextualModel, train_checkpoint
+from integration.lander.shared.contracts import BoundaryError
+from integration.lander.runtime.coordinator import Coordinator
+from integration.lander.evaluation.experiments import MagusDecision, MetaMoPseudoBimonad, OpenPsiAppraisal
+from integration.lander.motivation.motives import project
+from integration.lander.skills.registry import Registry
+from integration.lander.repository.storage import CertifiedRepository
 from .test_lander_repository import CONTRACT, cand, evidence_for
 
 STIM = Stimulus(0.2, 0.5, 0.5, 0.2)

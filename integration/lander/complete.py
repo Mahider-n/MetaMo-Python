@@ -8,17 +8,17 @@ import subprocess
 import sys
 from core.state import MotivationalState, Stimulus
 import numpy as np
-from .contracts import BoundaryError, MeasurementContract, file_digest
-from .contextual import ContextualModel, train_checkpoint
-from .coordinator import Coordinator
-from .evidence import collect, make_environment
-from .experiments import evaluate_runtime, ratio, training_rows
-from .motives import project
-from .recovery import approve_backup
-from .registry import controlled_registry
-from .storage import CertifiedRepository
-from .persistence import write_json
-from .vendor import SUBREP, source_revision
+from integration.lander.shared.contracts import BoundaryError, MeasurementContract, file_digest
+from integration.lander.motivation.contextual import ContextualModel, train_checkpoint
+from integration.lander.runtime.coordinator import Coordinator
+from integration.lander.evaluation.evidence import collect, make_environment
+from integration.lander.evaluation.experiments import evaluate_runtime, ratio, training_rows
+from integration.lander.motivation.motives import project
+from integration.lander.runtime.recovery import approve_backup
+from integration.lander.skills.registry import controlled_registry
+from integration.lander.repository.storage import CertifiedRepository
+from integration.lander.repository.persistence import write_json
+from integration.lander.shared.vendor import PROJECT_ROOT, SUBREP, source_revision
 
 
 def reproduce(output):
@@ -164,7 +164,7 @@ def main(argv=None):
                                   "durable_retry_epochs", "decay_priority_dispatch", "exact_evaluated_backup_starts",
                                   "feedback_replacement_workflow", "expanded_validation_contracts"],
                   "source_revisions": {"subrep": source_revision(SUBREP),
-                                       "host_base": source_revision(Path(__file__).resolve().parents[2])},
+                                       "host_base": source_revision(PROJECT_ROOT)},
                   "python": sys.version, "dependencies": {d.metadata["Name"]: d.version for d in distributions()},
                   "reproduction": reproduction, "model_validation": metadata, "model_digest": file_digest(output / "mdn.pt"),
                   "weight_owner": "metamo", "model_fallback": "error", "global_admissions": global_decisions,

@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 
 from core.state import Action, Stimulus
-from integration.lander import registry as registry_mod
-from integration.lander.contracts import BoundaryError
-from integration.lander.registry import CandidateSkill, PolicyBinding, Registry, artifact_digest
+from integration.lander.skills import registry as registry_mod
+from integration.lander.shared.contracts import BoundaryError
+from integration.lander.skills.registry import CandidateSkill, PolicyBinding, Registry, artifact_digest
 
 if not (registry_mod.SUBREP / "models/pilot_ppo.pt").is_file():
     pytest.skip("SubRep submodule not checked out", allow_module_level=True)
@@ -128,8 +128,8 @@ class TestRegistryGuards:
     def test_swap_invalidates_certified_entries_and_the_host_refuses_to_run_them(self, subrep_copy, tmp_path):
         pytest.importorskip("hyperon")
         pytest.importorskip("torch")
-        from integration.lander.coordinator import Coordinator
-        from integration.lander.storage import CertifiedRepository
+        from integration.lander.runtime.coordinator import Coordinator
+        from integration.lander.repository.storage import CertifiedRepository
         from .test_lander_repository import CONTRACT, evidence_for
         idle, pilot = cand("noop"), cand("ppo_deterministic")
         registry = Registry([idle, pilot])

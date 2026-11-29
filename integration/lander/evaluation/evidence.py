@@ -2,8 +2,8 @@
 from dataclasses import asdict
 from importlib.metadata import version
 import numpy as np
-from .contracts import BoundaryError, MeasurementContract, digest, vector
-from .vendor import enable_subrep
+from integration.lander.shared.contracts import BoundaryError, MeasurementContract, digest, vector
+from integration.lander.shared.vendor import enable_subrep
 
 
 def make_environment(contract):

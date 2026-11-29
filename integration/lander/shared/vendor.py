@@ -3,7 +3,8 @@ from pathlib import Path
 import sys
 import subprocess
 
-SUBREP = Path(__file__).resolve().parents[2] / "external" / "subrep"
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+SUBREP = PROJECT_ROOT / "external" / "subrep"
 
 
 def source_revision(path):

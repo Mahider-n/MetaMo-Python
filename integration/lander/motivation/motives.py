@@ -1,7 +1,7 @@
 """Versioned motive projection and validated global/contextual geometry."""
 from dataclasses import dataclass
 from core.config import G_IND, G_TRANS, G_ETHIC, G_SELF, M_SECURING, M_RESOLUTION
-from .contracts import BoundaryError, budget, digest, vector, weights
+from integration.lander.shared.contracts import BoundaryError, budget, digest, vector, weights
 
 MAPPING_VERSION = "metamo_safety_fuel_priority_v1"
 BUDGET_VERSION = "fixed_global_epsilon_v1"
@@ -74,7 +74,7 @@ def robust_score(delta_r, delta_n, geometry=None):
     """
     if geometry is None or geometry.region == "FULL_SIMPLEX":
         return float(delta_r + min(delta_n))
-    from .vendor import enable_subrep
+    from integration.lander.shared.vendor import enable_subrep
     enable_subrep()
     from utils.support_geometry import worst_case_over_support_region
     return float(delta_r + worst_case_over_support_region(delta_n, geometry.support_values))

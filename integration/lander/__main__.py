@@ -7,13 +7,13 @@ from pathlib import Path
 import sys
 import uuid
 from core.state import Stimulus
-from .contracts import BoundaryError, MeasurementContract
-from .coordinator import Coordinator
-from .evidence import collect, make_environment
-from .registry import controlled_registry
-from .storage import CertifiedRepository
-from .persistence import write_json
-from .vendor import SUBREP, source_revision
+from integration.lander.shared.contracts import BoundaryError, MeasurementContract
+from integration.lander.runtime.coordinator import Coordinator
+from integration.lander.evaluation.evidence import collect, make_environment
+from integration.lander.skills.registry import controlled_registry
+from integration.lander.repository.storage import CertifiedRepository
+from integration.lander.repository.persistence import write_json
+from integration.lander.shared.vendor import PROJECT_ROOT, SUBREP, source_revision
 
 
 def main(argv=None):
@@ -86,7 +86,7 @@ def main(argv=None):
             "selection_owner": "subrep_filter_then_magus", "geometry": "FULL_SIMPLEX",
             "policy_source": "SubRep bundled PPO checkpoint and controlled fixed/random policy equivalents",
             "mdn_source": "none; Phase 2 deferred", "training_performed": False,
-            "source_revisions": {"host_base": source_revision(Path(__file__).resolve().parents[2]),
+            "source_revisions": {"host_base": source_revision(PROJECT_ROOT),
                                  "subrep": source_revision(SUBREP)},
             "dependencies": {d.metadata["Name"]: d.version for d in distributions()},
             "python": sys.version, "admissions_this_run": decisions,

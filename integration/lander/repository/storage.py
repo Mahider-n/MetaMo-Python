@@ -13,11 +13,11 @@ import os
 from pathlib import Path
 import uuid
 import numpy as np
-from .contracts import BoundaryError, MeasurementContract, budget, canonical, digest, file_digest
-from .evidence import matched_improvements, validate_evidence
-from .motives import BUDGET_VERSION, CONTEXT_SCHEMA, MAPPING_VERSION, MotiveGeometry, robust_score
-from .persistence import atomic_write_json, fsync_dir, write_json
-from .vendor import SUBREP, enable_subrep, source_revision
+from integration.lander.shared.contracts import BoundaryError, MeasurementContract, budget, canonical, digest, file_digest
+from integration.lander.evaluation.evidence import matched_improvements, validate_evidence
+from integration.lander.motivation.motives import BUDGET_VERSION, CONTEXT_SCHEMA, MAPPING_VERSION, MotiveGeometry, robust_score
+from integration.lander.repository.persistence import atomic_write_json, fsync_dir, write_json
+from integration.lander.shared.vendor import PROJECT_ROOT, SUBREP, enable_subrep, source_revision
 
 enable_subrep()
 from certification.certificate_schema import Certificate
@@ -73,7 +73,7 @@ class CertifiedRepository:
         self.evidence = {}
         self.baseline = None
         self.rejections = RejectionMemory(self.root / "rejections.json")
-        from .scheduler import ReevaluationScheduler
+        from integration.lander.repository.scheduler import ReevaluationScheduler
         self.scheduler = ReevaluationScheduler(self.root / "scheduler.json", scheduler_config)
         for record in self.rejections.records:
             self.scheduler.observe(record)
@@ -147,7 +147,7 @@ class CertifiedRepository:
                     "geometry": asdict(geometry) if contextual else None,
                     "source_revisions": {
                         "subrep": source_revision(SUBREP),
-                        "host_base": source_revision(Path(__file__).resolve().parents[2])}}
+                        "host_base": source_revision(PROJECT_ROOT)}}
         inserted = False
         try:
             inserted = self.store.add(cert)
@@ -223,7 +223,7 @@ class CertifiedRepository:
     def verify_geometry(self, geometry):
         """Verify contextual model identity and reproduce its recorded inference."""
         if geometry.region == "MDN_WX":
-            from .contextual import ContextualModel
+            from integration.lander.motivation.contextual import ContextualModel
             model = ContextualModel(geometry.model_path, self.contract, weight_owner=geometry.weight_owner)
             if model.sha != geometry.model_digest:
                 raise BoundaryError("MODEL_CHANGED", "certificate checkpoint digest differs")

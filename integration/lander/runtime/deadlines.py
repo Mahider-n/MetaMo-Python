@@ -6,7 +6,7 @@ measured separately and is not a hard real-time guarantee.
 """
 import multiprocessing as mp
 import time
-from .contracts import BoundaryError
+from integration.lander.shared.contracts import BoundaryError
 
 
 def run_decision(host, observation, stimulus, actions, started, deadline):

@@ -4,8 +4,8 @@ An old certificate is never overwritten or unsuspended by a passing repeat.
 The replacement receives its own immutable identity and baseline/evidence set.
 """
 import json
-from .contracts import BoundaryError
-from .persistence import atomic_write_json
+from integration.lander.shared.contracts import BoundaryError
+from integration.lander.repository.persistence import atomic_write_json
 
 
 class FeedbackReviews:

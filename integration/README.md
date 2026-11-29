@@ -65,12 +65,40 @@ Tests marked `pipeline` are skipped unless `--run-pipeline` is passed (defined i
 
 ## Code layout
 
-- `lander/coordinator.py`: screening, selection, execution and feedback.
-- `lander/motives.py`, `contextual.py`: objective weights and contextual geometry.
-- `lander/registry.py`, `evidence.py`: executable identities and rollout evidence.
-- `lander/storage.py`, `persistence.py`: certificates and durable storage.
-- `lander/scheduler.py`, `reviews.py`: bounded reevaluation and replacement review.
-- `lander/recovery.py`, `deadlines.py`: backup applicability and decision watchdog.
-- `scripts/`: validation and document-generation utilities. 
+```text
+integration/
+├── lander/
+│   ├── __main__.py             # Basic pipeline entry point
+│   ├── complete.py             # Complete experiment entry point
+│   ├── runtime/
+│   │   ├── coordinator.py      # Screening, selection, execution and feedback
+│   │   ├── deadlines.py        # Decision watchdog
+│   │   └── recovery.py         # Backup approval and applicability
+│   ├── motivation/
+│   │   ├── motives.py          # Objective weights and geometry
+│   │   └── contextual.py       # MDN training, validation and inference
+│   ├── evaluation/
+│   │   ├── evidence.py         # Rollouts and matched baseline comparisons
+│   │   └── experiments.py      # Training data and runtime measurements
+│   ├── skills/
+│   │   └── registry.py         # Controller identities and executable policies
+│   ├── repository/
+│   │   ├── storage.py          # Admission, certificates and snapshots
+│   │   ├── persistence.py      # Durable JSON writes
+│   │   ├── scheduler.py        # Bounded reevaluation and retry budgets
+│   │   └── reviews.py          # Anomaly and replacement review workflow
+│   └── shared/
+│       ├── contracts.py        # Measurement contracts and input validation
+│       └── vendor.py           # Repository paths and SubRep imports
+├── tests/                      # Unit, audit and simulator tests
+└── scripts/                    # Validation and document generation
+```
+
+The two execution commands above remain unchanged. Python imports use the new
+package paths, for example
+`from integration.lander.runtime.coordinator import Coordinator`.
+Use fresh output directories after this reorganization: controller identities
+include source fingerprints, and existing artifacts retain their original paths
+and identities.
 
 Certification describes measured baseline-relative evidence, not a guarantee for every trajectory.

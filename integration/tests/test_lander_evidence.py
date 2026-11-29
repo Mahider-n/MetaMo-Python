@@ -9,16 +9,16 @@ import types
 import numpy as np
 import pytest
 
-from integration.lander import evidence as evidence_mod
-from integration.lander import vendor
-from integration.lander.contracts import BoundaryError
-from integration.lander.evidence import ExecutionCancelled, ObservedEnvironment, matched_improvements, validate_evidence
+from integration.lander.evaluation import evidence as evidence_mod
+from integration.lander.shared import vendor
+from integration.lander.shared.contracts import BoundaryError
+from integration.lander.evaluation.evidence import ExecutionCancelled, ObservedEnvironment, matched_improvements, validate_evidence
 from dataclasses import asdict
 
 from core.state import Action
-from integration.lander.contracts import MeasurementContract
-from integration.lander.evidence import summarize
-from integration.lander.registry import CandidateSkill, artifact_digest
+from integration.lander.shared.contracts import MeasurementContract
+from integration.lander.evaluation.evidence import summarize
+from integration.lander.skills.registry import CandidateSkill, artifact_digest
 
 CONTRACT = MeasurementContract()
 

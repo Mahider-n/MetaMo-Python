@@ -2,8 +2,8 @@
 import json
 from pathlib import Path
 import numpy as np
-from .contracts import BoundaryError, digest, vector
-from .persistence import write_json
+from integration.lander.shared.contracts import BoundaryError, digest, vector
+from integration.lander.repository.persistence import write_json
 
 
 def approve_backup(repository, skill_id, path, minimum_success_rate=.2, maximum_crash_rate=.2):

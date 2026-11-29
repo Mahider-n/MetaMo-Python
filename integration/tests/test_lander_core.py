@@ -16,15 +16,15 @@ import numpy as np
 import pytest
 
 from core.state import Action, MotivationalState, Stimulus
-from integration.lander import coordinator as coord_mod
-from integration.lander.contracts import (BoundaryError, MeasurementContract, budget, canonical, digest,
+from integration.lander.runtime import coordinator as coord_mod
+from integration.lander.shared.contracts import (BoundaryError, MeasurementContract, budget, canonical, digest,
                                           vector, weights)
-from integration.lander.coordinator import Coordinator, outcome_stimulus
-from integration.lander.motives import MotiveGeometry, project, robust_score
-from integration.lander.persistence import atomic_write_json
-from integration.lander.recovery import RecoveryPolicy, approve_backup
-from integration.lander.registry import CandidateSkill
-from integration.lander.scheduler import ReevaluationScheduler, SchedulerConfig
+from integration.lander.runtime.coordinator import Coordinator, outcome_stimulus
+from integration.lander.motivation.motives import MotiveGeometry, project, robust_score
+from integration.lander.repository.persistence import atomic_write_json
+from integration.lander.runtime.recovery import RecoveryPolicy, approve_backup
+from integration.lander.skills.registry import CandidateSkill
+from integration.lander.repository.scheduler import ReevaluationScheduler, SchedulerConfig
 
 OBS = [0.0, 1.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 

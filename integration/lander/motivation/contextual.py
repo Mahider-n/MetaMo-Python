@@ -7,9 +7,9 @@ from dataclasses import asdict, replace
 from pathlib import Path
 import numpy as np
 import torch
-from .contracts import BoundaryError, digest, file_digest, vector
-from .motives import CONTEXT_SCHEMA, MAPPING_VERSION
-from .vendor import SUBREP, enable_subrep
+from integration.lander.shared.contracts import BoundaryError, digest, file_digest, vector
+from integration.lander.motivation.motives import CONTEXT_SCHEMA, MAPPING_VERSION
+from integration.lander.shared.vendor import SUBREP, enable_subrep
 
 enable_subrep()
 from generator.mdn import MotiveDecompositionNetwork

@@ -8,11 +8,11 @@ from dynamics.coherence import check_self_model_drift
 from dynamics.stability import is_in_safe_region, apply_homeostatic_damping, check_contractive_update_law
 from magus.decision import MagusDecision
 from openpsi.appraisal import OpenPsiAppraisal
-from .contracts import digest
-from .coordinator import Coordinator
-from .contextual import semantics
-from .evidence import collect, matched_improvements, rollout
-from .motives import project
+from integration.lander.shared.contracts import digest
+from integration.lander.runtime.coordinator import Coordinator
+from integration.lander.motivation.contextual import semantics
+from integration.lander.evaluation.evidence import collect, matched_improvements, rollout
+from integration.lander.motivation.motives import project
 
 
 def training_rows(env, registry, contract, seeds, contexts_per_seed=16):

@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-from .contracts import canonical
+from integration.lander.shared.contracts import canonical
 
 
 def write_json(path, data):

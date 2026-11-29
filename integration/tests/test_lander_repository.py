@@ -16,21 +16,21 @@ import pytest
 for package in ("hyperon", "torch"):  # explicit, so the skip never depends on import order
     pytest.importorskip(package)
 try:
-    from integration.lander.storage import CertifiedRepository
+    from integration.lander.repository.storage import CertifiedRepository
 except (RuntimeError, ImportError) as exc:  # submodule, hyperon or torch missing
     pytest.skip(f"SubRep stack unavailable: {exc}", allow_module_level=True)
 
 from dataclasses import asdict
 
 from core.state import Action, MotivationalState, Stimulus
-from integration.lander import coordinator as coord_mod
-from integration.lander import evidence as evidence_mod
-from integration.lander.contracts import BoundaryError, MeasurementContract, digest
-from integration.lander.coordinator import Coordinator
-from integration.lander.motives import project
-from integration.lander.recovery import RecoveryPolicy, approve_backup
-from integration.lander.evidence import summarize
-from integration.lander.registry import CandidateSkill, Registry, artifact_digest
+from integration.lander.runtime import coordinator as coord_mod
+from integration.lander.evaluation import evidence as evidence_mod
+from integration.lander.shared.contracts import BoundaryError, MeasurementContract, digest
+from integration.lander.runtime.coordinator import Coordinator
+from integration.lander.motivation.motives import project
+from integration.lander.runtime.recovery import RecoveryPolicy, approve_backup
+from integration.lander.evaluation.evidence import summarize
+from integration.lander.skills.registry import CandidateSkill, Registry, artifact_digest
 
 CONTRACT = MeasurementContract()
 
