@@ -1,4 +1,5 @@
 """Versioned, resolvable lander controllers and their original MAGUS actions."""
+
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol

@@ -1,4 +1,5 @@
 """Load the pinned submodule using its existing top-level import layout."""
+
 from pathlib import Path
 import sys
 import subprocess
@@ -13,11 +14,8 @@ def source_revision(path):
 
 
 def enable_subrep():
-    """Expose the initialized submodule under SubRep's top-level import layout.
-
-    Reject conflicting certification, utility, environment, library, pilot, or
-    baseline modules instead of silently resolving another installed package.
-    """
+    """Expose the initialized submodule under SubRep's top-level import layout."""
+    
     if not (SUBREP / "certification/certificate_schema.py").is_file():
         raise RuntimeError("Initialize SubRep: git submodule update --init --recursive")
     for name in ("certification", "utils", "env", "library", "pilot", "baseline"):

@@ -1,7 +1,15 @@
 """Versioned motive projection and validated global/contextual geometry."""
+
 from dataclasses import dataclass
+
+import numpy as np
+
 from core.config import G_IND, G_TRANS, G_ETHIC, G_SELF, M_SECURING, M_RESOLUTION
 from integration.lander.shared.contracts import BoundaryError, budget, digest, vector, weights
+from integration.lander.shared.vendor import enable_subrep
+
+enable_subrep()
+from certification.cds_test import CDSGate
 
 MAPPING_VERSION = "metamo_safety_fuel_priority_v1"
 BUDGET_VERSION = "fixed_global_epsilon_v1"
@@ -67,17 +75,9 @@ class MotiveGeometry:
 
 
 def robust_score(delta_r, delta_n, geometry=None):
-    """Return payoff improvement plus the worst objective score over the region.
-
-    Use the smallest objective improvement globally and SubRep's exact support
-    solver for contextual geometry.
-    """
-    if geometry is None or geometry.region == "FULL_SIMPLEX":
-        return float(delta_r + min(delta_n))
-    from integration.lander.shared.vendor import enable_subrep
-    enable_subrep()
-    from utils.support_geometry import worst_case_over_support_region
-    return float(delta_r + worst_case_over_support_region(delta_n, geometry.support_values))
+    """Return SubRep's worst-case admission margin before any epsilon allowance."""
+    support = geometry.support_values if geometry is not None and geometry.region == "MDN_WX" else None
+    return CDSGate().get_admission_margin(delta_r, np.asarray(delta_n), support_values=support)
 
 
 def project(state, stimulus, epsilon=0.0):

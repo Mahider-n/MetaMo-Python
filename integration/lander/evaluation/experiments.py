@@ -1,4 +1,14 @@
-"""Measured training contexts and explicit-denominator integration evaluation."""
+"""Help the complete lander run answer two questions.
+
+- What should the context model learn?
+Build training examples that pair motivational states with target safety and
+fuel weights.
+
+- How well does the system work?
+Run the lander across test seeds and report which skills were chosen, how
+often they landed or crashed, and how changing priorities affected selection.
+"""
+
 from dataclasses import asdict, replace
 import time
 import numpy as np

@@ -1,8 +1,5 @@
-"""Durable anomaly-to-provider repair requests and replacement certification.
+"""Track unexpected crashes and manage certification for replacement skills."""
 
-An old certificate is never overwritten or unsuspended by a passing repeat.
-The replacement receives its own immutable identity and baseline/evidence set.
-"""
 import json
 from integration.lander.shared.contracts import BoundaryError
 from integration.lander.repository.persistence import atomic_write_json

@@ -25,7 +25,7 @@ from integration.lander.evaluation.experiments import MagusDecision, MetaMoPseud
 from integration.lander.motivation.motives import project
 from integration.lander.skills.registry import Registry
 from integration.lander.repository.storage import CertifiedRepository
-from .test_lander_repository import CONTRACT, cand, evidence_for
+from integration.tests.test_lander_repository import CONTRACT, cand, evidence_for
 
 STIM = Stimulus(0.2, 0.5, 0.5, 0.2)
 CENTER = MotivationalState(np.full(8, 0.5), np.full(6, 0.5))

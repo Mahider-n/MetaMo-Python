@@ -1,25 +1,16 @@
-"""Linux process watchdog for decision work, including blocking native calls.
+"""Run lander decisions in a separate process with a time limit."""
 
-No untrusted decision callback or synchronous trace I/O runs on the waiting host.
-This bounds waiting by the wall-clock budget; Linux scheduling/IPC overhead is
-measured separately and is not a hard real-time guarantee.
-"""
 import multiprocessing as mp
 import time
 from integration.lander.shared.contracts import BoundaryError
 
 
 def run_decision(host, observation, stimulus, actions, started, deadline):
-    """Run isolated decision work and return its result before the waiting budget.
-
-    Reserve response-handling time, transfer pending decisions and buffered traces
-    back to the host, and return None on timeout. Kill remaining worker activity
-    without blocking cleanup; OS scheduling and IPC are not hard-real-time bounds.
-    """
+    """Return the decision result or None if the wait times out."""
     context = mp.get_context("fork")
     receiver, sender = context.Pipe(duplex=False)
     def worker():
-        """Compute a decision and send its pending state, buffered events, or error."""
+        """Make the decision and report the result or error."""
         receiver.close()
         events = []
         host.trace = events.append

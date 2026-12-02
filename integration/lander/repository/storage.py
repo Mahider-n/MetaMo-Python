@@ -1,9 +1,6 @@
-"""Verified admission and crash-consistent snapshots around native SubRep stores.
+"""Certify lander skills and save them with their test evidence.
 
-An immutable generation contains MeTTa, library JSON, evidence and manifests.
-Only the atomic CURRENT pointer makes a generation operational. Orphans from
-an interrupted save are ignored; incompatible or corrupt commits fail closed.
-Single writer, synchronous host: no cross-process locking is claimed.
+The repository expects one writer at a time.
 """
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -28,22 +25,19 @@ from library.skill_library import SkillLibrary
 
 
 def now():
-    """Return the current UTC timestamp in ISO format for evidence records."""
+    """Return the current UTC time in ISO format."""
     return datetime.now(timezone.utc).isoformat()
 
 
 class RejectionMemory:
     def __init__(self, path):
-        """Load existing rejection records and prepare their destination directory."""
+        """Create the storage directory and load past rejections."""
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.records = json.loads(self.path.read_text()) if self.path.exists() else []
 
     def record(self, candidate, contract, reason, evidence=None, **details):
-        """Append a uniquely identified rejection with its scope and optional evidence.
-
-        Persist the updated history before exposing it in memory and return the record.
-        """
+        """Save a rejection with its reason and any test evidence."""
         scope = {"skill_id": candidate.skill_id, "artifact_digest": candidate.artifact_digest,
                  "contract_id": contract.identity, "scope": details.pop("scope", "FULL_SIMPLEX"), "reason": reason,
                  "lineage_id": candidate.lineage_id or candidate.action.id}
@@ -58,11 +52,7 @@ class RejectionMemory:
 
 class CertifiedRepository:
     def __init__(self, root, registry, contract, scheduler_config=None):
-        """Assemble native certificate storage, skill library, and durable histories.
-
-        Attach the registry and measurement contract, then reconnect stored rejection
-        records to the reevaluation scheduler.
-        """
+        """Set up the skill library, certificate store, and retry history."""
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.registry = registry
@@ -80,13 +70,13 @@ class CertifiedRepository:
 
     @property
     def baseline_id(self):
-        """Return the fingerprint-based idle baseline ID, rejecting a missing baseline."""
+        """Build the idle baseline ID from its test evidence."""
         if self.baseline is None:
             raise BoundaryError("INVALID_EVIDENCE", "baseline not configured")
         return "idle_v1_" + digest(self.baseline)
 
     def set_baseline(self, evidence):
-        """Validate and bind idle evidence without replacing an existing baseline."""
+        """Check the idle controller's test results and set the baseline once."""
         validate_evidence(evidence, self.contract)
         candidate = self.registry.by_skill(evidence["behavior"]["skill_id"])
         if candidate.loader != "noop" or evidence["behavior"] != candidate.metadata():
@@ -96,12 +86,9 @@ class CertifiedRepository:
         self.baseline = json.loads(canonical(evidence))
 
     def admit(self, candidate, evidence, epsilon=0.0, geometry=None):
-        """Certify matched improvements through CDS first, then bounded PDS.
+        """Compare a skill with idle using CDS first, then PDS.
 
-        Record failed gates for reconsideration. For success, insert the certificate,
-        executable library entry, evidence, and manifest and commit a verified snapshot.
-        Reuse identical retries, reject conflicts, and roll back only the new insertion
-        if admission fails; earlier committed generations remain available.
+        Save passing skills and record rejected attempts for possible retesting.
         """
         epsilon = budget(epsilon)
         self.registry.verify(candidate)
@@ -169,11 +156,7 @@ class CertifiedRepository:
         return {"skill_id": candidate.skill_id, "admitted": True, "certificate": cert.to_dict()}
 
     def verify_entry(self, skill_id):
-        """Verify a skill's certificate, library entry, identity, and evidence together.
-
-        Recompute matched improvements and the admission margin, check contextual audit
-        fields when present, and require a resolved executable policy.
-        """
+        """Check a skill's certificate against its test evidence and runnable policy."""
         cert = self.store.get_certificate(skill_id)
         entry = self.library.get_skill(skill_id)
         manifest = self.manifests.get(skill_id)
@@ -221,7 +204,7 @@ class CertifiedRepository:
         return candidate, cert
 
     def verify_geometry(self, geometry):
-        """Verify contextual model identity and reproduce its recorded inference."""
+        """Check that the saved model reproduces the recorded weight limits."""
         if geometry.region == "MDN_WX":
             from integration.lander.motivation.contextual import ContextualModel
             model = ContextualModel(geometry.model_path, self.contract, weight_owner=geometry.weight_owner)
@@ -235,10 +218,7 @@ class CertifiedRepository:
                 raise BoundaryError("INVALID_GEOMETRY", "audit geometry differs from checkpoint inference")
 
     def verify_ready(self):
-        """Require matching certificate, library, manifest, and evidence identities.
-
-        Verify the baseline and every admitted entry, then return the sorted skill IDs.
-        """
+        """Check the repository records and return the sorted IDs of admitted skills."""
         ids = set(self.manifests)
         if ids != {c.skill_id for c in self.store.load_all()} or ids != {e.skill_id for e in self.library.get_admitted_skills()} or ids != set(self.evidence):
             raise BoundaryError("PERSISTENCE_CONFLICT", "certificate/library/manifest/evidence IDs differ")
@@ -249,12 +229,7 @@ class CertifiedRepository:
         return sorted(ids)
 
     def save(self):
-        """Commit a verified immutable generation through the atomic CURRENT pointer.
-
-        Flush native stores, evidence, and file fingerprints before publishing the
-        generation. Pointer replacement is the commit point; a later directory-sync
-        failure must not roll back a generation that has already become visible.
-        """
+        """Save a complete snapshot, then switch CURRENT to it in one step."""
         self.verify_ready()
         generation = "generation-" + uuid.uuid4().hex
         staging = self.root / (generation + ".pending")
@@ -281,11 +256,7 @@ class CertifiedRepository:
             pass
 
     def load(self):
-        """Restore the active generation after checking its index and file fingerprints.
-
-        Build a separate repository, reattach policies through the current registry,
-        and verify all entries before exposing restored state in this instance.
-        """
+        """Verify and load the snapshot named by CURRENT, then restore its policies."""
         pointer = json.loads((self.root / "CURRENT").read_text())
         name = pointer["generation"]
         if not name.startswith("generation-") or Path(name).name != name:

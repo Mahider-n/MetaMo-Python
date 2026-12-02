@@ -1,4 +1,5 @@
 """Explicit, evidence-backed backup approval and observation applicability."""
+
 import json
 from pathlib import Path
 import numpy as np
@@ -41,6 +42,7 @@ def approve_backup(repository, skill_id, path, minimum_success_rate=.2, maximum_
 class RecoveryPolicy:
     def __init__(self, repository, approval_path=None):
         """Bind the certified repository and optional backup-approval path."""
+        
         self.repository = repository
         self.path = Path(approval_path) if approval_path else None
 

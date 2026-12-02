@@ -5,7 +5,7 @@ import pytest
 
 from integration.lander.evaluation import evidence
 from integration.lander.shared.contracts import MeasurementContract
-from . import conftest as setup
+from integration.tests import conftest as setup
 
 
 @pytest.fixture

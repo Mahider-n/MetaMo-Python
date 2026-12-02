@@ -1,4 +1,11 @@
-"""Run matched-evidence admission, verified restart, and operational cycles."""
+"""Check that MetaMo and SubRep work together end to end.
+
+Can SubRep certify a lander skill, can MAGUS choose it from the saved library
+after a reload, and can the system run it in the simulator ?
+
+Use --resume to reuse a saved library.
+"""
+
 import argparse
 from dataclasses import asdict
 from importlib.metadata import distributions

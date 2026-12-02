@@ -5,4 +5,3 @@ gymnasium==1.4.0
 hyperon==0.2.10
 torch==2.15.0+cpu
 pytest==9.2.0
-python-docx==1.2.0

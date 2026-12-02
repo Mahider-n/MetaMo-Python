@@ -1,4 +1,5 @@
-"""Persistent bounded reconsideration. Decay never alters certification evidence."""
+"""Persistent bounded reconsideration"""
+
 from dataclasses import asdict, dataclass
 import json
 import math
@@ -104,7 +105,7 @@ class ReevaluationScheduler:
     def request(self, key, candidate, reason, change_token, context_id=None, base_priority=1., evidence_reference=None):
         """Queue reconsideration only for a verified relevant change after cooldown.
 
-        Validate lineage, artifacts, context, or additional evidence and prevent trigger
+        Validate artifacts, context, or additional evidence and prevent trigger
         replay. A new change may reopen an exhausted epoch, invalidating older queued
         requests without allowing arbitrary identifiers to reset retry history.
         """
@@ -223,12 +224,7 @@ class ReevaluationScheduler:
         return result
 
     def next_due(self):
-        """Return the highest-priority due request using current decayed penalties.
-
-        Respect cooldowns, consumed triggers, and current epochs and budgets. Resolve
-        ties deterministically and refresh attempt bookkeeping within the same epoch
-        without granting a new retry allowance.
-        """
+        """Return the highest-priority due request using current decayed penalties. """
         due = []
         for request in self.state["pending_requests"].values():
             entry = self.state["entries"][request["key"]]
@@ -260,6 +256,7 @@ class ReevaluationScheduler:
 
     def queue_review(self, event, candidate, contract):
         """Register an anomaly review and request its replacement's evaluation."""
+
         review_trigger = digest([event["event_id"], candidate.artifact_digest, contract.identity])
         record = {"reason": "REVIEW_REQUIRED", "lineage_id": candidate.lineage_id or candidate.action.id,
                   "skill_id": candidate.skill_id, "artifact_digest": candidate.artifact_digest,

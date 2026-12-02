@@ -1,4 +1,5 @@
 """Synchronous host: SubRep screens, MAGUS selects, executor runs, host commits."""
+
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 import time
@@ -123,17 +124,15 @@ class Coordinator:
 
     def trace(self, event):
         """Append one canonical JSON event to the configured trace file, if any."""
+
         if self.trace_path:
             self.trace_path.parent.mkdir(parents=True, exist_ok=True)
             with self.trace_path.open("a", encoding="utf-8") as stream:
                 stream.write(canonical(event) + "\n")
 
     def _snapshot(self, obs, actions, geometry):
-        """Capture the observation, states, proposals, geometry, and selection settings.
+        """Capture the observation, states, proposals, geometry, and selection settings. """
 
-        The recorded inputs support freshness checks but do not restore or capture the
-        simulator's hidden physical state.
-        """
         return {"observation": vector(obs, 8).tolist(), "state_a": state_record(self.state_a),
                 "state_b": state_record(self.state_b), "actions": [action_record(a) for a in actions],
                 "geometry": asdict(geometry), "epsilon": self.epsilon, "selector": self.selector,
@@ -199,11 +198,8 @@ class Coordinator:
 
     def select(self, observation, stimulus, actions):
         """Validate inputs and return a controller selection or recovery decision.
-
-        Use the process watchdog by default and cooperative checks when configured.
-        On timeout, return a stop without more callbacks, backup verification, or
-        synchronous trace writes. This method does not execute the selected policy.
         """
+
         if self.deadline_mode == "cooperative":
             return self._select_impl(observation, stimulus, actions)
         from integration.lander.runtime.deadlines import run_decision
@@ -231,8 +227,8 @@ class Coordinator:
     def _select_impl(self, observation, stimulus, actions, decision_started=None, decision_deadline=None):
         """Appraise once per subsystem, screen candidates, and record one selection.
 
-        Validate the stimulus before appraisal can clip invalid values, merge the two
-        contexts into geometry, and optionally query the MDN. Both MAGUS subsystem
+`       Validate the stimulus before appraisal can clip invalid values, merge the two
+`       contexts into geometry, and optionally query the MDN. Both MAGUS subsystem
         recommendations and final ranking use the same screened actions. Preserve the
         chosen action and contexts for later execution without committing a transition.
         """
@@ -423,11 +419,7 @@ class Coordinator:
 
 
 def outcome_stimulus(outcome):
-    """Map observed landing, crash, and fuel outcomes to the next appraisal.
-
-    Use zero novelty, binary landing conduciveness, crash-sensitive risk, and
-    clipped discounted fuel cost per step. Do not infer eight observed goal effects.
-    """
+    """Map observed landing, crash, and fuel outcomes to the next appraisal."""
     fuel_cost = max(0.0, -float(outcome["objectives"][1]))
     return Stimulus(novelty=0.0, conduciveness=1.0 if outcome["landing_success"] else 0.0,
                     risk=1.0 if outcome["crashed"] else (0.5 if not outcome["landing_success"] else 0.0),

@@ -1,4 +1,5 @@
-"""Strict, versioned integration contracts. Storage never repairs inputs."""
+"""Strict, versioned integration contracts."""
+
 from dataclasses import asdict, dataclass
 import hashlib
 import json

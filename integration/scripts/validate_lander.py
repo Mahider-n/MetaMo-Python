@@ -1,4 +1,5 @@
-"""Run the full targeted suite, measured experiment, and delivery generation."""
+"""Run the lander tests and the complete experiment."""
+
 import argparse
 import os
 from pathlib import Path
@@ -9,11 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
-    """Run targeted tests, the complete experiment, and delivery generation in order.
-
-    Use a fresh output directory, pass the produced JUnit results to the document
-    builder, and stop the subprocess sequence if any required step fails.
-    """
+    """Save test results, then run the experiment if the tests pass."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("artifacts/validated-delivery"))
     args = parser.parse_args()
@@ -29,7 +26,6 @@ def main():
     env = {**os.environ, "PYTHONPATH": str(ROOT / "external/subrep")}
     subprocess.run([sys.executable, "-m", "pytest", *tests, "--run-pipeline", "-q", f"--junitxml={test_xml}"], cwd=ROOT, env=env, check=True)
     subprocess.run([sys.executable, "-m", "integration.lander.complete", "--output", str(output)], cwd=ROOT, check=True)
-    subprocess.run([sys.executable, str(ROOT / "integration/scripts/build_delivery.py"), "--run", str(output), "--tests", str(test_xml)], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

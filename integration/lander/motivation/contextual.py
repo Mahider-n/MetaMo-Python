@@ -22,9 +22,6 @@ THRESHOLDS = {"weight_mse_max": .01, "support_mse_max": .02, "coverage_min": .95
 
 def semantics(contract):
     """Fingerprint measurement meanings while excluding reset seeds.
-
-    Training and held-out seeds must differ while the remaining evaluation rules
-    stay compatible.
     """
     record = asdict(contract)
     record.pop("seeds")
@@ -34,8 +31,7 @@ def semantics(contract):
 def evaluate_model(model, rows):
     """Measure held-out weight and support errors, coverage, and decision agreement.
 
-    Compare predicted and target support regions under CDS and PDS with epsilon
-    five, then check both selectors using MetaMo-owned target weights.
+    Compare predicted and target support regions under CDS and PDS, then check both selectors using MetaMo-owned target weights.
     """
     x = torch.tensor([r["context"] for r in rows], dtype=torch.float32)
     target_w = np.array([r["weights"] for r in rows])
@@ -133,9 +129,9 @@ def train_checkpoint(rows, contract, path, train_seeds, validation_seeds, epochs
             raise BoundaryError("SCHEMA_MISMATCH", "training evidence semantics differ")
     torch.manual_seed(seed)
     torch.set_num_threads(1)
-    config = {"input_dim": 18, "num_objectives": 2, "hidden_dim": 32, "num_hidden_layers": 2}
+    config = {"input_dim": 18, "num_objectives": 2, "hidden_dim": 64, "num_hidden_layers": 2}
     model = MotiveDecompositionNetwork(**config)
-    optimizer = torch.optim.Adam(model.parameters(), lr=.005)
+    optimizer = torch.optim.Adam(model.parameters(), lr=.003)
     x = torch.tensor([r["context"] for r in train], dtype=torch.float32)
     w = torch.tensor([r["weights"] for r in train], dtype=torch.float32)
     support = torch.tensor([r["support_values"] for r in train], dtype=torch.float32)

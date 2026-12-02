@@ -36,7 +36,7 @@ def reproduce(output):
         "import json; from demo import run_full_pipeline as d; "
         "d.NUM_EPISODES=10; d.MAX_STEPS=200; d.BASELINE_EPISODES=20; "
         "result=d.run_pipeline(); "
-        "open('result.json','w').write(json.dumps(result,default=lambda x:x.tolist() if hasattr(x,'tolist') else str(x)))"
+        "open('result.json','w').write(json.dumps(result,indent=2,default=lambda x:x.tolist() if hasattr(x,'tolist') else str(x))+'\\n')"
     )
     import os
     environment = {**os.environ, "PYTHONPATH": str(SUBREP)}
@@ -83,8 +83,7 @@ def main(argv=None):
     """Run MDN training, certification, runtime comparisons, and recovery probes.
 
     Activate only an approved checkpoint, compare both selectors in global and
-    contextual modes, and save evidence and reports. Advance a simulated scheduler
-    clock for retry and penalty-decay probes while keeping actual rollouts real.
+    contextual modes, and save evidence and reports.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("artifacts/complete-integration"))
@@ -92,6 +91,13 @@ def main(argv=None):
     parser.add_argument("--epochs", type=int, default=600)
     parser.add_argument("--skip-reproduction", action="store_true", help="explicitly omit the separate historical-style demo")
     args = parser.parse_args(argv)
+    train_seeds = tuple(range(0, 300))
+    heldout_seeds = tuple(range(1000, 1100))
+    evaluation_seeds = tuple(range(20000, 20100))
+    if set(train_seeds) & set(heldout_seeds):
+        parser.error("MDN training and validation seeds must be disjoint")
+    if set(evaluation_seeds) & (set(train_seeds) | set(heldout_seeds)):
+        parser.error("operational evaluation seeds must be disjoint from MDN training and validation seeds")
     output = args.output.resolve()
     if (output / "report.json").exists():
         parser.error("use a fresh output directory; completed evidence is immutable")
@@ -102,7 +108,6 @@ def main(argv=None):
     operational = make_environment(contract)
     try:
         reproduction = None if args.skip_reproduction else reproduce(output / "reproduction")
-        train_seeds, heldout_seeds = tuple(range(100, 108)), tuple(range(108, 112))
         rows, raw = training_rows(eval_env, registry, contract, train_seeds + heldout_seeds)
         write_json(output / "training_evidence.json", raw)
         write_json(output / "dataset.json", rows)
@@ -124,7 +129,7 @@ def main(argv=None):
         for repo, active_model, name in ((global_repo, None, "global"), (contextual_repo, model, "contextual")):
             for selector in ("subrep_filter_then_magus", "subrep_selects"):
                 evaluations.append(evaluate_runtime(repo, eval_env, operational, active_model, selector,
-                                                    (1046, 1047, 1048), output / f"{name}-{selector}.jsonl"))
+                                                    evaluation_seeds, output / f"{name}-{selector}.jsonl"))
         host = Coordinator(global_repo, backup_approval=backup_path if backup_path.exists() else None,
                            trace_path=output / "recovery.jsonl")
         obs, _ = operational.reset(seed=contract.seeds[0])
@@ -171,6 +176,7 @@ def main(argv=None):
                   "contextual_admissions": contextual_decisions,
                   "global_admission_rate": ratio(sum(d["admitted"] for d in global_decisions), len(global_decisions)),
                   "contextual_admission_rate": ratio(sum(d["admitted"] for d in contextual_decisions), len(contextual_decisions)),
+                  "evaluation_seeds": list(evaluation_seeds),
                   "evaluations": evaluations, "backup_approval": backup_result,
                   "recovery_probe": recovery_probe, "reevaluation": reevaluation,
                   "recovery_metrics": {"backup_use_rate": ratio(int(empty.recovery.outcome == "backup"), 2),

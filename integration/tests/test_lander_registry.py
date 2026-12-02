@@ -130,7 +130,7 @@ class TestRegistryGuards:
         pytest.importorskip("torch")
         from integration.lander.runtime.coordinator import Coordinator
         from integration.lander.repository.storage import CertifiedRepository
-        from .test_lander_repository import CONTRACT, evidence_for
+        from integration.tests.test_lander_repository import CONTRACT, evidence_for
         idle, pilot = cand("noop"), cand("ppo_deterministic")
         registry = Registry([idle, pilot])
         repo = CertifiedRepository(tmp_path / "repo", registry, CONTRACT)
