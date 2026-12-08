@@ -115,8 +115,19 @@ def feedback(evidence, outcome, weights, abstained, horizon):
     )
 
 
+def admission_gate(record, cds_gate, pds_gate):
+    """Apply the payoff floor and try CDS before allowing a PDS deficit."""
+    if record.payoff < PAYOFF_FLOOR:
+        return None
+    if cds_gate.admit(record.delta_r, record.delta_n):
+        return cds_gate.get_gate_type()
+    if pds_gate.admit(record.delta_r, record.delta_n):
+        return pds_gate.get_gate_type()
+    return None
+
+
 def certify(records, tolerance, model, geometry, alpha):
-    """Apply full-simplex PDS. Use the local MDN and CVaR for diagnostics."""
+    """Apply full-simplex CDS then PDS. Keep MDN and CVaR as diagnostics."""
     if model is None or model.model is None:
         raise ValueError("per-start diagnostics require an approved MDN")
     pds_gate = PDSGate(tolerance)
@@ -129,11 +140,13 @@ def certify(records, tolerance, model, geometry, alpha):
         concentration, caps = concentration.numpy(), caps.numpy()
         for record in records:
             meets_floor = record.payoff >= PAYOFF_FLOOR
+            gate = admission_gate(record, cds_gate, pds_gate)
             verdicts[record.skill_id] = {
                 "own_payoff": record.payoff, "delta_r": record.delta_r, "delta_n": record.delta_n.tolist(),
                 "meets_payoff_floor": meets_floor,
-                "cds": meets_floor and cds_gate.admit(record.delta_r, record.delta_n),
-                "admitted": meets_floor and pds_gate.admit(record.delta_r, record.delta_n),
+                "cds": gate == "CDS",
+                "admitted": gate is not None,
+                "admission_gate": gate,
                 "cvar": meets_floor and cvar_gate.admit(record.delta_r, record.delta_n, concentration),
             }
     return verdicts, {"concentration": concentration.tolist(), "support": caps.tolist(),
@@ -208,6 +221,8 @@ def evaluate_arm(arm, seeds, offset, flights, model, evidence_by_seed, *, select
 
 def summarize(steps):
     outcomes = Counter(step["result"] for step in steps)
+    admissions = Counter(verdict["admission_gate"] for step in steps for verdict in step["verdicts"].values()
+                         if verdict["admission_gate"] is not None)
     bands = {}
     for lower, upper in zip(SAFETY_BANDS, SAFETY_BANDS[1:]):
         matching = [step for step in steps if step["signal"] is not None
@@ -221,6 +236,7 @@ def summarize(steps):
         "episodes": len(steps), "landings": outcomes["landed"], "crashes": outcomes["crashed"],
         "timeouts": outcomes["timeout"], "fallbacks": sum(step["selected"] is None for step in steps),
         "selections": dict(Counter(step["selected"] for step in steps if step["selected"] is not None)),
+        "admissions_by_gate": dict(admissions),
         "mean_fuel_cost": mean(step["fuel_cost"] for step in steps),
         "mean_terminal_payoff_delta": mean(step["execution_delta_r"] for step in steps),
         "by_safety_weight": bands,
@@ -245,6 +261,7 @@ def compare_ranker_steps(subrep, magus):
 
 def admission_transfer(steps, flights):
     """Recheck prior approvals on the held-out starts after ranking is finished."""
+    cds = CDSGate()
     checked = passed = 0
     for step in steps:
         pds = PDSGate(step["signal"]["tolerance"])
@@ -252,7 +269,7 @@ def admission_transfer(steps, flights):
             if verdict["admitted"]:
                 measured = flights.evidence(step["execution_seed"], skill_id)
                 checked += 1
-                passed += int(measured.payoff >= PAYOFF_FLOOR and pds.admit(measured.delta_r, measured.delta_n))
+                passed += int(admission_gate(measured, cds, pds) is not None)
     return {"checked": checked, "still_admitted": passed}
 
 
@@ -309,7 +326,7 @@ def evaluate(env, registry, contract, model, seeds, output, *, ranker="subrep"):
         "ranker_arms": {name: {"adaptive": adaptive, "fixed": fixed} for name, (adaptive, fixed) in pairs.items()},
         "settings": {"held_out_execution_offset": HELD_OUT_OFFSET, "epsilon_unit": EPSILON_UNIT,
                      "payoff_floor": PAYOFF_FLOOR, "appraisal_scales": {"payoff": PAYOFF_SCALE, "motive": MOTIVE_SCALE},
-                     "risk": RISK, "gates": "pds_full_simplex", "cvar_samples": CVAR_SAMPLES,
+                     "risk": RISK, "gates": "cds_then_pds_full_simplex", "cvar_samples": CVAR_SAMPLES,
                      "cvar_role": "diagnostics", "torch_seed": TORCH_SEED, "random_arm_seed": RANDOM_ARM_SEED,
                      "safety_weight_bands": SAFETY_BANDS,
                      "fixed_signal": {"weights": FIXED_WEIGHTS, "epsilon": FIXED_EPSILON, "alpha": FIXED_ALPHA},

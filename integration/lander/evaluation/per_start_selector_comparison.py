@@ -26,6 +26,7 @@ def run(reference, output):
         raise ValueError("reference MDN differs from the original run")
     contract = MeasurementContract(**source["contract"])
     seeds = source["evaluation_seeds"]
+    legacy_pds_only = source["evaluation"]["settings"]["gates"] == "pds_full_simplex"
     if [seed + HELD_OUT_OFFSET for seed in seeds] != source["held_out_execution_seeds"]:
         raise ValueError("reference used a different held-out seed mapping")
     registry = controlled_registry(extended=True)
@@ -45,6 +46,13 @@ def run(reference, output):
         evidence = {seed: [flights.evidence(seed, skill) for skill in flights.candidates] for seed in seeds}
         for mode, offset in (("same_seed", 0), ("held_out", HELD_OUT_OFFSET)):
             previous = json.loads((reference / f"{mode}.json").read_text())
+            if legacy_pds_only:
+                # Earlier runs saved the CDS result separately from the PDS admission.
+                for rows in previous.values():
+                    for step in rows:
+                        for verdict in step["verdicts"].values():
+                            gate = "CDS" if verdict["cds"] else "PDS"
+                            verdict["admission_gate"] = gate if verdict["admitted"] else None
             steps = {"ppo": evaluate_arm("ppo", seeds, offset, flights, model, evidence)}
             comparisons = {}
             for arm in ("adaptive", "fixed"):
