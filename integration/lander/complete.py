@@ -81,30 +81,54 @@ def populate(repo, env, geometry=None):
 
 
 def main(argv=None):
-    """Run MDN training, certification, runtime comparisons, and recovery probes.
+    """Train the local MDN and run the selected LunarLander evaluation.
 
-    Activate only an approved checkpoint, compare both selectors in global and
-    contextual modes, and save evidence and reports.
+    The integration protocol compares both selectors and exercises recovery.
+    The SubRep per-start protocol compares adaptive and fixed signals with
+    same-seed and held-out execution.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("artifacts/complete-integration"))
     parser.add_argument("--horizon", type=int, default=200)
+    parser.add_argument("--gamma", type=float, default=MeasurementContract.gamma, help="rollout reward discount")
     parser.add_argument("--epochs", type=int, default=600)
+    parser.add_argument("--training-torch-seed", type=int, default=17, help="MDN parameter initialization seed")
+    parser.add_argument("--evaluation-seeds", type=int, nargs=2, metavar=("FIRST", "LAST"),
+                        default=(20000, 20099), help="inclusive range of operational episode seeds")
+    parser.add_argument("--evaluation-protocol", choices=("integration", "subrep-per-start"), default="integration",
+                        help="select the ordinary integration or the per-start SubRep evaluation")
+    parser.add_argument("--ranker", choices=("subrep", "metamo", "both"),
+                        help="final ranker for the evaluation (default: both for integration, SubRep for per-start)")
     parser.add_argument("--skip-reproduction", action="store_true", help="explicitly omit the separate historical-style demo")
     args = parser.parse_args(argv)
     train_seeds = tuple(range(0, 300))
     heldout_seeds = tuple(range(1000, 1100))
-    evaluation_seeds = tuple(range(20000, 20100))
+    first_seed, last_seed = args.evaluation_seeds
+    if not 0 <= first_seed <= last_seed:
+        parser.error("--evaluation-seeds requires a nonnegative, ordered seed range")
+    if not 0 <= args.training_torch_seed < 2**64:
+        parser.error("--training-torch-seed must be in [0, 2**64)")
+    evaluation_seeds = tuple(range(first_seed, last_seed + 1))
     if set(train_seeds) & set(heldout_seeds):
         parser.error("MDN training and validation seeds must be disjoint")
     if set(evaluation_seeds) & (set(train_seeds) | set(heldout_seeds)):
         parser.error("operational evaluation seeds must be disjoint from MDN training and validation seeds")
+    contract = MeasurementContract(horizon=args.horizon, gamma=args.gamma)
+    per_start = args.evaluation_protocol == "subrep-per-start"
+    ranker = args.ranker or ("subrep" if per_start else "both")
+    if per_start:
+        from integration.lander.evaluation.subrep_per_start import HELD_OUT_OFFSET, evaluate
+
+        execution_seeds = tuple(seed + HELD_OUT_OFFSET for seed in evaluation_seeds)
+        if set(execution_seeds) & (set(train_seeds) | set(heldout_seeds) | set(evaluation_seeds)):
+            parser.error("held-out execution seeds must be disjoint from training, validation and certification seeds")
     output = args.output.resolve()
     if (output / "report.json").exists():
         parser.error("use a fresh output directory; completed evidence is immutable")
+    if per_start and output.exists() and any(output.iterdir()):
+        parser.error("use an empty output directory for per-start evaluation")
     output.mkdir(parents=True, exist_ok=True)
     registry = controlled_registry(extended=True)
-    contract = MeasurementContract(horizon=args.horizon)
     eval_env = make_environment(contract)
     operational = make_environment(contract)
     try:
@@ -112,9 +136,23 @@ def main(argv=None):
         rows, raw = training_rows(eval_env, registry, contract, train_seeds + heldout_seeds)
         write_json(output / "training_evidence.json", raw)
         write_json(output / "dataset.json", rows)
-        metadata = train_checkpoint(rows, contract, output / "mdn.pt", train_seeds, heldout_seeds, args.epochs)
+        metadata = train_checkpoint(rows, contract, output / "mdn.pt", train_seeds, heldout_seeds,
+                                    epochs=args.epochs, seed=args.training_torch_seed)
         write_json(output / "model_validation.json", metadata)
         model = ContextualModel(output / "mdn.pt", contract, weight_owner="metamo", fallback="error")
+        if per_start:
+            report = {
+                "implementation": args.evaluation_protocol, "contract": asdict(contract),
+                "source_revisions": {"host_base": source_revision(PROJECT_ROOT), "subrep": source_revision(SUBREP)},
+                "reproduction": reproduction, "model_validation": metadata, "model_digest": model.sha,
+                "evaluation_seeds": evaluation_seeds, "held_out_execution_seeds": execution_seeds,
+                "candidate_artifacts": {candidate.skill_id: candidate.artifact_digest for candidate in registry.candidates},
+                "python": sys.version, "dependencies": {d.metadata["Name"]: d.version for d in distributions()},
+                "evaluation": evaluate(operational, registry, contract, model, evaluation_seeds, output, ranker=ranker),
+            }
+            write_json(output / "report.json", report)
+            print(json.dumps({"report": str(output / "report.json"), "model_approved": metadata["approved"]}, indent=2))
+            return report
         global_repo = CertifiedRepository(output / "global", registry, contract)
         contextual_repo = CertifiedRepository(output / "contextual", registry, contract)
         global_decisions = populate(global_repo, eval_env)
@@ -126,9 +164,11 @@ def main(argv=None):
             backup_result = approve_backup(global_repo, "lander.ppo_deterministic.v1", backup_path)
         except BoundaryError as exc:
             backup_result = {"approved": False, "reason": str(exc)}
+        rankers = {"metamo": ("subrep_filter_then_magus",), "subrep": ("subrep_selects",),
+                   "both": ("subrep_filter_then_magus", "subrep_selects")}
         evaluations = []
         for repo, active_model, name in ((global_repo, None, "global"), (contextual_repo, model, "contextual")):
-            for selector in ("subrep_filter_then_magus", "subrep_selects"):
+            for selector in rankers[ranker]:
                 evaluations.append(evaluate_runtime(repo, eval_env, operational, active_model, selector,
                                                     evaluation_seeds, output / f"{name}-{selector}.jsonl"))
         probe_seed = evaluation_seeds[0]
