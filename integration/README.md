@@ -51,7 +51,7 @@ python -m integration.lander --output artifacts/lander-run
 python -m integration.lander --output artifacts/lander-run --resume
 ```
 
-### Complete experiment
+### Default complete experiment
 
 Train the contextual MDN and validate it on separate seeds. Compare both selection
 modes, `subrep_filter_then_magus` and `subrep_selects`, under global and
@@ -67,6 +67,35 @@ Use a fresh output directory for each complete experiment. Outputs include
 certified repositories, and execution traces. The experiment also runs the
 upstream SubRep demo separately by default. Pass `--skip-reproduction` to skip
 that demo.
+
+### Per-start ranker comparison
+
+Reproduce the final report from the repository root after completing the setup
+above. This command trains and validates one local MDN and compares MAGUS and
+SubRep ranking with adaptive and fixed settings. Both rankers use the same
+controller pool and per-start flight measurements. Candidates with nonnegative
+terminal payoff are screened across all Safety–Fuel weights. SubRep tries CDS
+first and uses PDS with tolerance `300.9 × epsilon` if CDS fails. The decision
+logs record the admitting gate, and the summary counts admissions by gate.
+The MDN provides diagnostics, and an empty eligible set triggers the idle fallback.
+
+```bash
+.venv/bin/python -m integration.lander.complete \
+  --epochs 2000 \
+  --training-torch-seed 0 \
+  --gamma 1.0 \
+  --horizon 1000 \
+  --evaluation-seeds 5000 5049 \
+  --evaluation-protocol subrep-per-start \
+  --ranker both \
+  --skip-reproduction \
+  --output artifacts/metamo-final-ranker-comparison
+```
+
+Same-seed execution uses the certification seeds 5000–5049. Held-out execution
+uses seeds 15000–15049. If the example output directory already contains a run,
+choose a fresh directory with `--output`. The summary is in `report.json`, and
+individual decisions are in `same_seed.json` and `held_out.json`.
 
 ## Tests
 
@@ -99,7 +128,8 @@ integration/
 │   │   └── contextual.py       # MDN training, validation and inference
 │   ├── evaluation/
 │   │   ├── evidence.py         # Rollouts and matched baseline comparisons
-│   │   └── experiments.py      # Training data and runtime measurements
+│   │   ├── experiments.py      # Training data and runtime measurements
+│   │   └── subrep_per_start.py # Same-seed and held-out ranker comparison
 │   ├── skills/
 │   │   └── registry.py         # Controller identities and executable policies
 │   ├── repository/
