@@ -95,6 +95,17 @@ def world(tmp_path, checkpoint):
 # ------------------------------------------------------------- training
 
 class TestTraining:
+    def test_uncovered_weight_blocks_selection_even_when_the_gate_passes(self):
+        class UncoveredModel:
+            def forward_inference(self, inputs):
+                return torch.ones((len(inputs), 2)), torch.tensor([[.2, .9]]).expand(len(inputs), -1)
+
+        row = {**ROWS[0], "weights": [.5, .5], "support_values": [.7, .7]}
+        metrics = contextual.evaluate_model(UncoveredModel(), [row])
+        assert metrics["invalid_support_events"] == 0 and metrics["weight_coverage"] == 0
+        assert metrics["gate_agreement"] == 1 and metrics["selection_agreement"] == 0
+        assert all(score == 0 for score in metrics["per_selector_agreement"].values())
+
     def test_contextual_checkpoint_has_disjoint_heldout_acceptance(self, trained):
         """Approve separate held-out contexts only when every gate and selector passes."""
         metadata = trained[1]
@@ -232,6 +243,21 @@ class TestContextualCertification:
         swap_checkpoint(world.checkpoint)
         result = host.select(OBS, STIM, [world.c["good"].action])
         assert result.selection is None and result.recovery.reason == "MODEL_CHANGED"
+
+    def test_uncovered_override_traces_requested_weights_and_caps(self, world, monkeypatch, tmp_path):
+        monkeypatch.setattr(world.model.model, "forward_inference",
+                            lambda x: (torch.ones(2), torch.tensor([.65, .75])))
+        trace = tmp_path / "decisions.jsonl"
+        host = Coordinator(world.repo, contextual_model=world.model, weight_override=(.2, .8), trace_path=trace)
+        result = host.select(OBS, STIM, [world.c["good"].action])
+        assert result.selection is None and result.recovery.reason == "WEIGHT_OUTSIDE_SUPPORT"
+        assert result.weight_coverage_failure["requested_weights"] == (.2, .8)
+        assert result.weight_coverage_failure["support_values"] == pytest.approx((.65, .75))
+        assert world.model.failures == 1 and world.model.invalid_support_events == 0
+        host.flush_traces()
+        coverage, no_selection, _ = [json.loads(line) for line in trace.read_text().splitlines()]
+        assert coverage["event"] == "weight_coverage_failure" and coverage["cycle_id"] == no_selection["cycle_id"]
+        assert coverage["model_digest"] == world.model.sha
 
     def test_decision_is_stale_if_checkpoint_changes_before_execution(self, world, monkeypatch):
         monkeypatch.setattr(coord_mod, "rollout", lambda *a, **k: pytest.fail("must not execute"))

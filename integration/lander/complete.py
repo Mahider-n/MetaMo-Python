@@ -13,6 +13,7 @@ from integration.lander.motivation.contextual import ContextualModel, train_chec
 from integration.lander.runtime.coordinator import Coordinator
 from integration.lander.evaluation.evidence import collect, make_environment
 from integration.lander.evaluation.experiments import evaluate_runtime, ratio, training_rows
+from integration.lander.evaluation.tradeoff import compare_tradeoff
 from integration.lander.motivation.motives import project
 from integration.lander.runtime.recovery import approve_backup
 from integration.lander.skills.registry import controlled_registry
@@ -130,6 +131,9 @@ def main(argv=None):
             for selector in ("subrep_filter_then_magus", "subrep_selects"):
                 evaluations.append(evaluate_runtime(repo, eval_env, operational, active_model, selector,
                                                     evaluation_seeds, output / f"{name}-{selector}.jsonl"))
+        probe_seed = evaluation_seeds[0]
+        obs, _ = operational.reset(seed=probe_seed)
+        tradeoff = compare_tradeoff(output / "tradeoff", global_repo, eval_env, obs, probe_seed, model, geometry)
         host = Coordinator(global_repo, backup_approval=backup_path if backup_path.exists() else None,
                            trace_path=output / "recovery.jsonl")
         obs, _ = operational.reset(seed=contract.seeds[0])
@@ -177,7 +181,7 @@ def main(argv=None):
                   "global_admission_rate": ratio(sum(d["admitted"] for d in global_decisions), len(global_decisions)),
                   "contextual_admission_rate": ratio(sum(d["admitted"] for d in contextual_decisions), len(contextual_decisions)),
                   "evaluation_seeds": list(evaluation_seeds),
-                  "evaluations": evaluations, "backup_approval": backup_result,
+                  "evaluations": evaluations, "selector_tradeoff_probe": tradeoff, "backup_approval": backup_result,
                   "recovery_probe": recovery_probe, "reevaluation": reevaluation,
                   "recovery_metrics": {"backup_use_rate": ratio(int(empty.recovery.outcome == "backup"), 2),
                                        "decision_budget_exhaustion_rate": ratio(int(exhausted.recovery.reason == "DECISION_BUDGET_EXHAUSTED"), 1),

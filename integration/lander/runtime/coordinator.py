@@ -12,7 +12,7 @@ from magus.decision import MagusDecision
 from openpsi.appraisal import OpenPsiAppraisal
 from integration.lander.shared.contracts import BoundaryError, action_record, budget, canonical, digest, vector, weights
 from integration.lander.evaluation.evidence import rollout
-from integration.lander.motivation.motives import MotiveGeometry, project, robust_score
+from integration.lander.motivation.motives import MotiveGeometry, WeightOutsideSupport, project, robust_score
 from integration.lander.runtime.recovery import RecoveryPolicy
 from integration.lander.repository.reviews import FeedbackReviews
 
@@ -68,6 +68,7 @@ class CycleResult:
     eligible_actions: tuple
     rejected: tuple
     certificate_references: dict = field(default_factory=dict)
+    weight_coverage_failure: dict | None = None
 
 
 class Coordinator:
@@ -227,8 +228,8 @@ class Coordinator:
     def _select_impl(self, observation, stimulus, actions, decision_started=None, decision_deadline=None):
         """Appraise once per subsystem, screen candidates, and record one selection.
 
-`       Validate the stimulus before appraisal can clip invalid values, merge the two
-`       contexts into geometry, and optionally query the MDN. Both MAGUS subsystem
+        Validate the stimulus before appraisal can clip invalid values, merge the two
+        contexts into geometry, and optionally query the MDN. Both MAGUS subsystem
         recommendations and final ranking use the same screened actions. Preserve the
         chosen action and contexts for later execution without committing a transition.
         """
@@ -255,6 +256,14 @@ class Coordinator:
         if self.contextual_model is not None:
             try:
                 geometry = self.contextual_model.geometry(geometry)
+            except WeightOutsideSupport as exc:
+                failure = {"requested_weights": exc.requested_weights, "support_values": exc.support_values,
+                           "objective_names": geometry.objective_names, "weight_owner": self.contextual_model.weight_owner}
+                self.trace({"event": "weight_coverage_failure", "cycle_id": cycle, "context_id": geometry.context_id,
+                            "model_digest": self.contextual_model.sha, **failure})
+                result = self._stop(cycle, geometry, (("geometry", exc.code),), started, deadline, exc.code)
+                result.weight_coverage_failure = failure
+                return result
             except BoundaryError as exc:
                 return self._stop(cycle, geometry, (("geometry", exc.code),), started, deadline, exc.code)
         eligible, rejected, refs = self._screen(actions, geometry, deadline)

@@ -73,6 +73,31 @@ def ratio(numerator, denominator):
             "value": numerator / denominator if denominator else None}
 
 
+def probe_selection(host, observation, stimulus, actions):
+    """Record one selection attempt at a fixed simulator observation."""
+    started = time.monotonic()
+    result = host.select(observation, stimulus, actions)
+    latency = time.monotonic() - started
+    return {"eligible_ids": [a.id for a in result.eligible_actions],
+            "selection": asdict(result.selection) if result.selection else None,
+            "recovery": asdict(result.recovery) if result.recovery else None,
+            "weight_coverage_failure": result.weight_coverage_failure,
+            "latency_seconds": latency}
+
+
+def probe_motive_shift(host, observation, actions, overrides):
+    """Re-query the same observation and certificates under two motive states."""
+    stimulus = Stimulus(.2, .5, .5, .2)
+    shifts = []
+    for (ind, trans, self_goal), override in zip(((.9, .9, .1), (.3, .1, .9)), overrides):
+        for state in (host.state_a, host.state_b):
+            state.G[0], state.G[1], state.G[5] = ind, trans, self_goal
+        host.weight_override = override
+        shifts.append(probe_selection(host, observation, stimulus, actions))
+    survival = len(set(shifts[0]["eligible_ids"]) & set(shifts[1]["eligible_ids"]))
+    return shifts, ratio(survival, len(shifts[0]["eligible_ids"]))
+
+
 def evaluate_runtime(repo, evaluation_env, operational_env, model, selector, seeds, trace_path, backup_approval=None):
     """Measure operational outcomes and motivational diagnostics for one configuration.
 
@@ -89,7 +114,7 @@ def evaluate_runtime(repo, evaluation_env, operational_env, model, selector, see
     queries_before = model.queries if model else 0
     infeasible_before = model.invalid_support_events if model else 0
     switches, variation, srv, projected, coherence_failures, contraction_failures = 0, [], 0, 0, 0, 0
-    recovery_latencies, adaptation_latencies = [], []
+    recovery_latencies = []
     comparable = 0
     full_diagnostics = []
     subsystem_variation = {"a": [], "b": []}
@@ -153,18 +178,8 @@ def evaluate_runtime(repo, evaluation_env, operational_env, model, selector, see
                         "matched_selected": matched, "comparator": comparator.skill_id,
                         "matched_comparator": comparison, "measured_delta_r": dr, "measured_delta_n": dn.tolist()})
     obs, _ = operational_env.reset(seed=seeds[0])
-    shifts = []
-    for (ind, trans, self_goal), override in zip(((.9, .9, .1), (.3, .1, .9)), ((.8, .2), (.2, .8))):
-        for state in (host.state_a, host.state_b):
-            state.G[0], state.G[1], state.G[5] = ind, trans, self_goal
-        host.weight_override = override
-        started = time.monotonic()
-        result = host.select(obs, Stimulus(.2, .5, .5, .2), actions)
-        adaptation_latencies.append(time.monotonic() - started)
-        shifts.append({"eligible_ids": [a.id for a in result.eligible_actions],
-                       "selection": asdict(result.selection) if result.selection else None,
-                       "recovery": asdict(result.recovery) if result.recovery else None})
-    survival = len(set(shifts[0]["eligible_ids"]) & set(shifts[1]["eligible_ids"]))
+    shifts, survival = probe_motive_shift(host, obs, actions, ((.8, .2), (.2, .8)))
+    projected_shifts, projected_survival = probe_motive_shift(host, obs, actions, (None, None))
     host.flush_traces()
     return {"selector": selector, "geometry": "MDN_WX" if model else "FULL_SIMPLEX", "records": records,
             "no_selection_rate": ratio(no_selection, len(seeds)), "backup_use_rate": ratio(backup, len(seeds)),
@@ -172,8 +187,10 @@ def evaluate_runtime(repo, evaluation_env, operational_env, model, selector, see
             "negative_transfer_rate": ratio(negative, comparable), "negative_transfer_rule": "delta_r + w.dot(delta_n) < -current_epsilon",
             "selection_lift": {"comparator": "bundled deterministic PPO", "count": len(lifts),
                                "mean_payoff_difference": float(np.mean(lifts)) if lifts else None},
-            "certificate_survival": ratio(survival, len(shifts[0]["eligible_ids"])), "motive_shift": shifts,
-            "adaptation_latency_seconds": adaptation_latencies, "skill_switches": ratio(switches, max(0, len(seeds) - 1)),
+            "certificate_survival": survival, "motive_shift": shifts,
+            "projected_motive_shift": {"decisions": projected_shifts, "certificate_survival": projected_survival},
+            "adaptation_latency_seconds": [shift["latency_seconds"] for shift in shifts],
+            "skill_switches": ratio(switches, max(0, len(seeds) - 1)),
             "mean_goal_modulator_variation": float(np.mean(variation)) if variation else None,
             "safe_region_violations": ratio(srv, 2 * comparable), "projection_frequency": ratio(projected, 2 * (comparable - backup)),
             "coherence_failures": ratio(coherence_failures, 2 * comparable),

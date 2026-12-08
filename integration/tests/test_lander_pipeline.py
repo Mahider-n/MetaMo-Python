@@ -234,6 +234,25 @@ def test_complete_run_evaluates_every_selector_in_both_geometries(complete_run):
     assert {e["geometry"] for e in r["evaluations"]} == {"FULL_SIMPLEX", "MDN_WX"}
 
 
+def test_complete_run_separates_coverage_from_ranking(complete_run):
+    _, report = complete_run
+    for evaluation in report["evaluations"]:
+        projected = evaluation["projected_motive_shift"]
+        assert projected["certificate_survival"]["value"] == 1
+        safety, fuel = [decision["selection"]["geometry"]["weights"] for decision in projected["decisions"]]
+        assert safety[0] > fuel[0]
+    tradeoff = report["selector_tradeoff_probe"]
+    for point in tradeoff["point_weights"].values():
+        assert all(w <= cap for w, cap in zip(point, tradeoff["contextual_caps"]))
+    for region in tradeoff["regions"].values():
+        assert all(item["admitted"] for item in region["admissions"])
+        for selector, decisions in region["selections"].items():
+            safety, fuel = (decisions[name] for name in ("safety_heavy", "fuel_heavy"))
+            assert safety["eligible_ids"] == fuel["eligible_ids"] and len(safety["eligible_ids"]) == 2
+            assert safety["selection"]["skill_id"] == PILOT
+            assert fuel["selection"]["skill_id"] == ("lander.ppo_coasting.v1" if selector == "subrep_selects" else PILOT)
+
+
 def test_complete_run_recovery_probes(complete_run):
     _, r = complete_run
     assert r["backup_approval"]["approval"]["skill_id"] == PILOT

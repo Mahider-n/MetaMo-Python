@@ -40,15 +40,16 @@ def evaluate_model(model, rows):
         alpha, support = model.forward_inference(x)
         w = (alpha / alpha.sum(-1, keepdim=True)).numpy()
         s = support.numpy()
-    covered = np.all(target_w <= s + 1e-9, axis=1)
     feasible = np.isfinite(s).all(1) & (s >= 0).all(1) & (s <= 1).all(1) & (s.sum(1) >= 1 - 1e-9)
+    covered = feasible & np.all(target_w <= s + 1e-9, axis=1)
     agreements, selections = [], []
     per_gate = {"CDS": [], "PDS_5": []}
     per_selector = {"subrep_selects": [], "subrep_filter_then_magus": []}
     from core.state import Action, MotivationalState
     from magus.decision import MagusDecision
     magus = MagusDecision()
-    for row, predicted_s, expected_s, ok in zip(rows, s, target_s, feasible):
+    for row, predicted_s, expected_s, ok, covers in zip(rows, s, target_s, feasible, covered):
+        target_covers = np.all(np.asarray(row["weights"]) <= expected_s + 1e-9)
         for gate_name, epsilon in (("CDS", 0.), ("PDS_5", 5.)):
             predicted, expected = [], []
             for candidate in row["candidates"]:
@@ -57,9 +58,9 @@ def evaluate_model(model, rows):
                 pred_pass = bool(ok and dr + worst_case_over_support_region(dn, predicted_s) >= -epsilon)
                 agreements.append(pred_pass == target_pass)
                 per_gate[gate_name].append(pred_pass == target_pass)
-                if target_pass:
+                if target_pass and target_covers:
                     expected.append(candidate)
-                if pred_pass:
+                if pred_pass and covers:
                     predicted.append(candidate)
             for selector in per_selector:
                 def best(candidates):
@@ -94,6 +95,7 @@ def evaluate_model(model, rows):
             "gate_agreement": float(np.mean(agreements)), "selection_agreement": float(np.mean(selections)),
             "per_gate_agreement": {k: float(np.mean(v)) for k, v in per_gate.items()},
             "per_selector_agreement": {k: float(np.mean(v)) for k, v in per_selector.items()},
+            "selection_requires_weight_coverage": True,
             "validation_weight_owner": "metamo"}
 
 
@@ -222,5 +224,7 @@ class ContextualModel:
         except (OSError, ValueError, RuntimeError) as exc:
             self.failures += 1
             if self.fallback == "error":
-                raise BoundaryError(getattr(exc, "code", "INVALID_GEOMETRY"), str(exc)) from exc
+                if isinstance(exc, BoundaryError):
+                    raise
+                raise BoundaryError("INVALID_GEOMETRY", str(exc)) from exc
             return replace(base, geometry_source="explicit_global_fallback", fallback_reason=str(exc))

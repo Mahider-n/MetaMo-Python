@@ -16,6 +16,16 @@ BUDGET_VERSION = "fixed_global_epsilon_v1"
 CONTEXT_SCHEMA = "metamo_context_v1_consensus_post_appraisal"
 
 
+class WeightOutsideSupport(BoundaryError):
+    """The inferred region is feasible but excludes the requested point."""
+
+    def __init__(self, requested_weights, support_values):
+        self.requested_weights = tuple(float(w) for w in requested_weights)
+        self.support_values = tuple(float(cap) for cap in support_values)
+        super().__init__("WEIGHT_OUTSIDE_SUPPORT",
+                         f"requested weights {self.requested_weights} exceed support caps {self.support_values}")
+
+
 @dataclass(frozen=True)
 class MotiveGeometry:
     context_id: str
@@ -65,7 +75,7 @@ class MotiveGeometry:
             if (a <= 0).any() or float(s.sum()) < 1 - 1e-9:
                 raise BoundaryError("INVALID_GEOMETRY", "infeasible support or alpha")
             if any(w > cap + 1e-9 for w, cap in zip(self.weights, s)):
-                raise BoundaryError("WEIGHT_OUTSIDE_SUPPORT", "current weight is not covered")
+                raise WeightOutsideSupport(self.weights, s)
             if not self.model_digest or not self.model_path:
                 raise BoundaryError("INVALID_GEOMETRY", "contextual geometry requires model identity")
             object.__setattr__(self, "alpha", tuple(float(x) for x in a))
